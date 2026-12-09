@@ -714,12 +714,6 @@ void Notebook::setShowTabs(bool value)
     this->performLayout();
 
     this->updateTabVisibility();
-
-    // show a popup upon hiding tabs
-    if (!value && getSettings()->informOnTabVisibilityToggle.getValue())
-    {
-        this->showTabVisibilityInfoPopup();
-    }
 }
 
 void Notebook::setGrowWrappedNotebookLines(bool value)
@@ -1021,7 +1015,17 @@ void Notebook::performHorizontalLayout(const LayoutContext &ctx, bool animated)
     }
     else
     {
-        y = std::max({y, consumedButtonHeights, ctx.minimumTabAreaSpace});
+        // Teams look: no tab area at all, the page starts at the very top
+        const bool flush = !this->showTabs_ && consumedButtonHeights == 0 &&
+                           getTheme()->teams.enabled;
+        if (flush)
+        {
+            y = 0;
+        }
+        else
+        {
+            y = std::max({y, consumedButtonHeights, ctx.minimumTabAreaSpace});
+        }
 
         if (this->lineOffset_ != y)
         {
@@ -1030,7 +1034,10 @@ void Notebook::performHorizontalLayout(const LayoutContext &ctx, bool animated)
         }
 
         /// Increment for the line at the bottom
-        y += int(2 * ctx.scale);
+        if (!flush)
+        {
+            y += int(2 * ctx.scale);
+        }
 
         // set page bounds
         if (this->selectedPage_ != nullptr)
@@ -1434,6 +1441,7 @@ void Notebook::sortTabsAlphabetically()
 
 SplitNotebook::SplitNotebook(Window *parent)
     : Notebook(parent)
+    , hasTeamsSidebar_(parent->getType() == WindowType::Main)
 {
     QObject::connect(this->addButton_, &Button::leftClicked, [this]() {
         QTimer::singleShot(80, this, [this] {
@@ -1620,6 +1628,8 @@ void SplitNotebook::toggleTabVisibility()
 
 void SplitNotebook::showEvent(QShowEvent * /*event*/)
 {
+    this->applyTeamsTabVisibility();
+
     if (auto *page = this->getSelectedPage())
     {
         auto *split = page->getSelectedSplit();
@@ -1784,6 +1794,26 @@ void SplitNotebook::updateStreamerModeIcon()
 void SplitNotebook::themeChangedEvent()
 {
     this->updateStreamerModeIcon();
+    this->applyTeamsTabVisibility();
+}
+
+void SplitNotebook::applyTeamsTabVisibility()
+{
+    const bool teams = getTheme()->teams.enabled && this->hasTeamsSidebar_;
+    if (teams && this->getShowTabs() && !this->tabsShownByUser_)
+    {
+        this->tabsHiddenByTeams_ = true;
+        Notebook::setShowTabs(false);
+    }
+    else if (!teams)
+    {
+        this->tabsShownByUser_ = false;
+        if (this->tabsHiddenByTeams_)
+        {
+            this->tabsHiddenByTeams_ = false;
+            Notebook::setShowTabs(true);
+        }
+    }
 }
 
 SplitContainer *SplitNotebook::addPage(bool select)
@@ -1850,6 +1880,20 @@ void SplitNotebook::setLockNotebookLayout(bool value)
 {
     Notebook::setLockNotebookLayout(value);
     this->sortTabsAlphabeticallyAction_->setEnabled(!value);
+}
+
+void SplitNotebook::setShowTabs(bool value)
+{
+    // an explicit user choice overrides the Teams default of hidden tabs
+    this->tabsHiddenByTeams_ = false;
+    this->tabsShownByUser_ = value && getTheme()->teams.enabled;
+    Notebook::setShowTabs(value);
+
+    // show a popup upon hiding tabs
+    if (!value && getSettings()->informOnTabVisibilityToggle.getValue())
+    {
+        this->showTabVisibilityInfoPopup();
+    }
 }
 
 void SplitNotebook::afterPageAdded()

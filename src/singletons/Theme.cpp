@@ -239,6 +239,86 @@ void parseColors(const QJsonObject &root, const QJsonObject &fallbackTheme,
 #undef parseColor
 #undef _c2StringLit
 
+/// Parses the optional "teams" section. Missing keys keep their defaults so
+/// themes without the section don't log warnings.
+void parseTeams(const QJsonObject &root, chatterino::Theme &theme)
+{
+    auto &t = theme.teams;
+    // start from the defaults so keys a theme leaves out don't keep the
+    // previous theme's colors
+    t = std::remove_reference_t<decltype(t)>{};
+    const auto teams = root["colors"_L1]["teams"_L1].toObject();
+    t.enabled = !teams.isEmpty();
+    t.avatarPalette = {
+        {QColor("#fde7e9"), QColor("#a4262c")},
+        {QColor("#fef2d3"), QColor("#8a5d00")},
+        {QColor("#dff6dd"), QColor("#0e700e")},
+        {QColor("#cfe4fa"), QColor("#0f548c")},
+        {QColor("#e9e2fb"), QColor("#5b2fa6")},
+        {QColor("#fdddef"), QColor("#9b1d6a")},
+        {QColor("#d2f1f1"), QColor("#006666")},
+        {QColor("#f4e6d9"), QColor("#7a4a12")},
+    };
+    if (!t.enabled)
+    {
+        return;
+    }
+
+    auto read = [&](QLatin1String key, QColor &out) {
+        auto v = teams[key];
+        if (v.isString())
+        {
+            QColor c(v.toString());
+            if (c.isValid())
+            {
+                out = c;
+            }
+        }
+    };
+    read("titlebarBackground"_L1, t.titlebarBackground);
+    read("titlebarBorder"_L1, t.titlebarBorder);
+    read("searchBackground"_L1, t.searchBackground);
+    read("sidebarBackground"_L1, t.sidebarBackground);
+    read("sidebarSelected"_L1, t.sidebarSelected);
+    read("sidebarHover"_L1, t.sidebarHover);
+    read("sidebarText"_L1, t.sidebarText);
+    read("pillBorder"_L1, t.pillBorder);
+    read("divider"_L1, t.divider);
+    read("headerBackground"_L1, t.headerBackground);
+    read("chatBackground"_L1, t.chatBackground);
+    read("bubble"_L1, t.bubble);
+    read("ownBubble"_L1, t.ownBubble);
+    read("metaText"_L1, t.metaText);
+    read("composerBackground"_L1, t.composerBackground);
+    read("composerBorder"_L1, t.composerBorder);
+    read("composerAccent"_L1, t.composerAccent);
+    read("presence"_L1, t.presence);
+
+    auto palette = teams["avatarPalette"_L1].toArray();
+    if (!palette.isEmpty())
+    {
+        std::vector<std::pair<QColor, QColor>> parsed;
+        for (const auto &entry : palette)
+        {
+            auto pair = entry.toArray();
+            if (pair.size() != 2)
+            {
+                continue;
+            }
+            QColor bg(pair[0].toString());
+            QColor fg(pair[1].toString());
+            if (bg.isValid() && fg.isValid())
+            {
+                parsed.emplace_back(bg, fg);
+            }
+        }
+        if (!parsed.empty())
+        {
+            t.avatarPalette = std::move(parsed);
+        }
+    }
+}
+
 std::optional<QJsonObject> loadThemeFromPath(const QString &path)
 {
     QFile file(path);
@@ -296,13 +376,18 @@ const std::vector<ThemeDescriptor> Theme::builtInThemes{
         .name = "Dark",
     },
     {
+        .key = "Teams",
+        .path = ":/themes/Teams.json",
+        .name = "Teams (Light)",
+    },
+    {
         .key = "Black",
         .path = ":/themes/Black.json",
         .name = "Black",
     },
 };
 
-// Dark is our default & fallback theme
+// Dark is our fallback theme (and the default outside Windows, see themeName)
 const ThemeDescriptor Theme::fallbackTheme = Theme::builtInThemes.at(2);
 
 bool Theme::isLightTheme() const
@@ -532,6 +617,7 @@ void Theme::parseFrom(const QJsonObject &root, bool isCustomTheme)
     }
 
     parseColors(root, fallbackTheme.value_or(QJsonObject()), *this);
+    parseTeams(root, *this);
 
     this->splits.input.styleSheet = uR"(
         background: %1;

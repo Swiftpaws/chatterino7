@@ -8,6 +8,7 @@
 #include "common/FlagsEnum.hpp"
 #include "messages/MessageFlag.hpp"
 
+#include <QMargins>
 #include <QPoint>
 #include <QRect>
 
@@ -189,6 +190,33 @@ struct MessageLayoutContainer {
      */
     int nextWordId();
 
+    /**
+     * Switch this container to Teams-style bubble layout.
+     *
+     * Must be called right after beginLayout(). Header elements (name,
+     * badges, timestamp) are added first, then endBubbleHeader() is called,
+     * then the body elements. endLayout() moves the body into a bubble.
+     *
+     * @param self true if this message was sent by the current user, which
+     *             right-aligns the bubble and hides the avatar
+     */
+    void beginBubble(bool self);
+
+    /// Finish the header line of a bubble message (see beginBubble)
+    void endBubbleHeader();
+
+    /// True if this container is laid out as a bubble
+    bool isBubble() const;
+
+    /// True if this bubble belongs to the current user
+    bool isSelfBubble() const;
+
+    /// The bubble rectangle behind the body (empty if not a bubble)
+    QRectF bubbleRect() const;
+
+    /// The rectangle of the initials avatar (empty if none)
+    QRectF avatarRect() const;
+
 private:
     struct Line {
         /**
@@ -220,6 +248,10 @@ private:
          * This rectangle will always take up 100% of the view's width
          */
         QRectF rect;
+
+        /// Part of the top of `rect` that only exists for hit-testing
+        /// (Teams bubble padding); selection highlights skip it
+        qreal selectionInset = 0;
     };
 
     /// @brief Attempts to add @a element to this container
@@ -357,6 +389,24 @@ private:
     qreal textLineHeight_ = 0;
     qreal dotdotdotWidth_ = 0;
     int currentWordId_ = 0;
+
+    /// Unscaled margins around the message content
+    QMargins margin_{8, 4, 8, 4};
+    bool bubble_ = false;
+    bool selfBubble_ = false;
+    /// True between beginBubble() and endBubbleHeader()
+    bool inBubbleHeader_ = false;
+    /// Number of lines used by the bubble header (0 if no header)
+    size_t headerLines_ = 0;
+    QRectF bubbleRect_;
+    QRectF avatarRect_;
+    /// Unscaled x of the avatar (depends on the centered column inset)
+    int avatarX_ = 12;
+
+    /// Lines counted against the collapse limit (excludes the bubble header)
+    size_t bodyLine() const;
+    /// Moves the body into the bubble and computes bubble/avatar rects
+    void finishBubble();
     bool canAddMessages_ = true;
     bool isCollapsed_ = false;
 

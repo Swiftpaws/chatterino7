@@ -75,6 +75,19 @@ public:
 
     LabelButton *addTitleBarLabel(std::function<void()> onClicked);
 
+    /// Insert a button into the custom titlebar at `index` (layout index).
+    /// It takes part in hit-testing like the other titlebar buttons.
+    void insertTitlebarButton(Button *button, int index);
+    /// Insert a stretch into the custom titlebar at `index`
+    /// Inserts an expanding spacer widget (hide it to drop the stretch)
+    QWidget *insertTitlebarStretch(int index);
+    /// Hide the title text in Teams mode (the window draws its own titlebar)
+    void setTeamsTitlebar(bool enabled);
+    /// Layout index of the window title label (-1 without custom frame)
+    int titlebarTitleIndex() const;
+    /// Number of items in the titlebar layout
+    int titlebarCount() const;
+
     void moveTo(QPoint point, widgets::BoundsChecking mode);
 
     /**
@@ -183,6 +196,7 @@ private:
     bool enableCustomFrame_;
     bool frameless_;
     bool shown_ = false;
+    bool teamsTitlebar_ = false;
     FlagsEnum<Flags> flags_;
     bool isTopMost_ = false;
 

@@ -69,4 +69,9 @@ std::vector<std::pair<QString, QString>> ChatterSet::all() const
     return {this->items.begin(), this->items.end()};
 }
 
+size_t ChatterSet::size() const
+{
+    return this->items.size();
+}
+
 }  // namespace chatterino

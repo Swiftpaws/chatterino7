@@ -10,8 +10,13 @@
 #include <pajlada/signals/signal.hpp>
 #include <pajlada/signals/signalholder.hpp>
 
+#include <vector>
+
 namespace chatterino {
 
+class Button;
+class TeamsAvatarButton;
+class TeamsSidebar;
 class PixmapButton;
 class LabelButton;
 class Theme;
@@ -65,6 +70,13 @@ private:
     // this is only used on Windows and only on the main window, for the one used otherwise, see SplitNotebook in Notebook.hpp
     PixmapButton *streamerModeTitlebarIcon_ = nullptr;
     void updateStreamerModeIcon();
+
+    TeamsAvatarButton *teamsAvatar_ = nullptr;
+    TeamsSidebar *teamsSidebar_ = nullptr;
+    Button *classicSettingsButton_ = nullptr;
+    std::vector<QWidget *> teamsTitlebarItems_;
+    void addTeamsTitlebar();
+    void updateTeamsTitlebar();
 
     std::optional<size_t> popupID_;
 

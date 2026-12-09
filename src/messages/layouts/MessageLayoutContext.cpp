@@ -14,6 +14,8 @@ namespace chatterino {
 void MessageColors::applyTheme(Theme *theme, bool isOverlay,
                                int backgroundOpacity)
 {
+    this->teamsBubbles = theme->teams.enabled && !isOverlay;
+
     auto applyColors = [this](const auto &src) {
         this->regularBg = src.backgrounds.regular;
         this->alternateBg = src.backgrounds.alternate;

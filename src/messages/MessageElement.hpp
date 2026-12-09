@@ -713,6 +713,7 @@ public:
                         const MessageLayoutContext &ctx) override;
 
     TextElement *formatTime(const QTime &time);
+    TextElement *formatTime(const QTime &time, const QString &format);
     MessageElement *setLink(const Link &link) override;
 
     QTime time() const
@@ -727,6 +728,9 @@ public:
 private:
     QTime time_;
     std::unique_ptr<TextElement> element_;
+    /// Teams bubbles' 24h variant; lives as long as element_ (see
+    /// addToContainer)
+    std::unique_ptr<TextElement> teamsElement_;
     QString format_;
 };
 

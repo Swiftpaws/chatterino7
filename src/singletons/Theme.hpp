@@ -159,6 +159,33 @@ public:
         } input;
     } splits;
 
+    /// Colors for the Teams-style shell, chat bubbles and initials avatars.
+    /// Only parsed from themes that have a "teams" section; `enabled` tells
+    /// widgets whether to use the Teams look at all.
+    struct {
+        bool enabled = false;
+        QColor titlebarBackground{"#e8e4ea"};
+        QColor titlebarBorder{"#dad7dc"};
+        QColor searchBackground{"#ffffff"};
+        QColor sidebarBackground{"#f5f5f5"};
+        QColor sidebarSelected{"#ffffff"};
+        QColor sidebarHover{"#fafafa"};
+        QColor sidebarText{"#242424"};
+        QColor pillBorder{"#d1d1d1"};
+        QColor divider{"#e0e0e0"};
+        QColor headerBackground{"#ffffff"};
+        QColor chatBackground{"#ffffff"};
+        QColor bubble{"#f5f5f5"};
+        QColor ownBubble{"#e8ebfa"};
+        QColor metaText{"#616161"};
+        QColor composerBackground{"#ffffff"};
+        QColor composerBorder{"#e0e0e0"};
+        QColor composerAccent{"#5b5fc7"};
+        QColor presence{"#6bb700"};
+        /// Pairs of (background, foreground) used for initials avatars
+        std::vector<std::pair<QColor, QColor>> avatarPalette;
+    } teams;
+
     struct {
         QPixmap copy;
     } buttons;
@@ -178,7 +205,12 @@ public:
 
     pajlada::Signals::NoArgSignal updated;
 
+#ifdef Q_OS_WIN
+    // the Teams look needs the Segoe Fluent/MDL2 icon fonts
+    QStringSetting themeName{"/appearance/theme/name", "Teams"};
+#else
     QStringSetting themeName{"/appearance/theme/name", "Dark"};
+#endif
     QStringSetting lightSystemThemeName{"/appearance/theme/lightSystem",
                                         "Light"};
     QStringSetting darkSystemThemeName{"/appearance/theme/darkSystem", "Dark"};

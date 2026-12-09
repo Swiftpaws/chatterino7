@@ -5,6 +5,7 @@
 #include "messages/layouts/MessageLayout.hpp"
 
 #include "Application.hpp"
+#include "controllers/accounts/AccountController.hpp"
 #include "messages/layouts/MessageLayoutContainer.hpp"
 #include "messages/layouts/MessageLayoutContext.hpp"
 #include "messages/layouts/MessageLayoutElement.hpp"
@@ -12,16 +13,22 @@
 #include "messages/MessageElement.hpp"
 #include "messages/Selection.hpp"
 #include "providers/colors/ColorProvider.hpp"
+#include "providers/twitch/TwitchAccount.hpp"
 #include "singletons/Settings.hpp"
 #include "singletons/StreamerMode.hpp"
+#include "singletons/Theme.hpp"
 #include "singletons/WindowManager.hpp"
 #include "util/DebugCount.hpp"
+#include "util/TeamsAvatar.hpp"
 
 #include <QApplication>
 #include <QDebug>
 #include <QPainter>
 #include <QtGlobal>
 #include <QThread>
+
+#include <algorithm>
+#include <array>
 
 namespace chatterino {
 
@@ -107,6 +114,15 @@ bool MessageLayout::layout(const MessageLayoutContext &ctx,
     layoutRequired |= this->imageScale_ != ctx.imageScale;
     this->imageScale_ = ctx.imageScale;
 
+    // Teams bubbles on/off (theme switch): ChannelView may update its colors
+    // after the generation bump already ran, so compare it directly
+    if (this->teamsBubbles_ != ctx.messageColors.teamsBubbles)
+    {
+        layoutRequired = true;
+        this->flags.set(MessageLayoutFlag::RequiresBufferUpdate);
+        this->teamsBubbles_ = ctx.messageColors.teamsBubbles;
+    }
+
     if (!layoutRequired)
     {
         if (shouldInvalidateBuffer)
@@ -151,14 +167,22 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
     bool hideSimilar = getSettings()->hideSimilar;
     bool hideReplies = !ctx.flags.has(MessageElementFlag::RepliedMessage);
 
+    // Teams shows status lines (like its date separators) centered
+    if (ctx.messageColors.teamsBubbles &&
+        messageFlags.has(MessageFlag::System) &&
+        this->message_->loginName.isEmpty())
+    {
+        messageFlags.set(MessageFlag::Centered);
+    }
+
     this->container_.beginLayout(ctx.width, this->scale_, this->imageScale_,
                                  messageFlags);
 
-    for (const auto &element : this->message_->elements)
-    {
+    const auto shouldSkip =
+        [&](const std::unique_ptr<MessageElement> &element) -> bool {
         if (hideModerated && this->message_->flags.has(MessageFlag::Disabled))
         {
-            continue;
+            return true;
         }
 
         if (hideBlockedTermAutomodMessages &&
@@ -167,7 +191,7 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
             // NOTE: This hides the message but it will make the message re-appear if moderation message hiding is no longer active, and the layout is re-laid-out.
             // This is only the case for the moderation messages that don't get filtered during creation.
             // We should decide which is the correct method & apply that everywhere
-            continue;
+            return true;
         }
 
         if (this->message_->flags.has(MessageFlag::RestrictedMessage))
@@ -176,7 +200,7 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
             {
                 // Message is being hidden because the source is a
                 // restricted user
-                continue;
+                return true;
             }
         }
 
@@ -188,22 +212,77 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
                 // Message is being hidden because we consider the message
                 // a moderation action (something a streamer is unlikely to
                 // want to share if they briefly show their chat on stream)
-                continue;
+                return true;
             }
         }
 
         if (hideSimilar && this->message_->flags.has(MessageFlag::Similar))
         {
-            continue;
+            return true;
         }
 
         if (hideReplies &&
             element->getFlags().has(MessageElementFlag::RepliedMessage))
         {
-            continue;
+            return true;
         }
 
-        element->addToContainer(this->container_, ctx);
+        return false;
+    };
+
+    const auto bubble = this->bubbleMode(ctx);
+    if (!bubble)
+    {
+        for (const auto &element : this->message_->elements)
+        {
+            if (!shouldSkip(element))
+            {
+                element->addToContainer(this->container_, ctx);
+            }
+        }
+    }
+    else
+    {
+        const bool self = *bubble;
+        this->container_.beginBubble(self);
+
+        const auto isHeader = [](const MessageElementFlags &f) {
+            return !f.has(MessageElementFlag::RepliedMessage) &&
+                   f.hasAny({MessageElementFlag::Username,
+                             MessageElementFlag::Badges,
+                             MessageElementFlag::Timestamp,
+                             MessageElementFlag::ModeratorTools});
+        };
+
+        // Header: "[mod buttons] Name   time" - badges are hidden like in
+        // Teams (own messages: only the time)
+        const std::array<MessageElementFlags, 3> groups{
+            MessageElementFlags{MessageElementFlag::ModeratorTools},
+            MessageElementFlags{MessageElementFlag::Username},
+            MessageElementFlags{MessageElementFlag::Timestamp},
+        };
+        for (size_t g = self ? 2 : 0; g < groups.size(); g++)
+        {
+            for (const auto &element : this->message_->elements)
+            {
+                const auto &f = element->getFlags();
+                if (!isHeader(f) || !f.hasAny(groups[g]) || shouldSkip(element))
+                {
+                    continue;
+                }
+                element->addToContainer(this->container_, ctx);
+            }
+        }
+        this->container_.endBubbleHeader();
+
+        for (const auto &element : this->message_->elements)
+        {
+            if (isHeader(element->getFlags()) || shouldSkip(element))
+            {
+                continue;
+            }
+            element->addToContainer(this->container_, ctx);
+        }
     }
 
     if (this->height_ != this->container_.getHeight())
@@ -260,7 +339,7 @@ MessagePaintResult MessageLayout::paint(const MessagePaintContext &ctx)
     }
 
     if (this->message_->flags.has(MessageFlag::RecentMessage) &&
-        ctx.preferences.fadeMessageHistory)
+        ctx.preferences.fadeMessageHistory && !ctx.messageColors.teamsBubbles)
     {
         ctx.painter.fillRect(
             QRect{
@@ -362,6 +441,57 @@ QPixmap *MessageLayout::ensureBuffer(QPainter &painter, qreal width, bool clear)
     DebugCount::increase(DebugObject::MessageDrawingBuffer);
     return this->buffer_.get();
 }
+std::optional<bool> MessageLayout::bubbleMode(
+    const MessageLayoutContext &ctx) const
+{
+    if (!ctx.messageColors.teamsBubbles)
+    {
+        return std::nullopt;
+    }
+
+    const auto &msg = *this->message_;
+    if (msg.loginName.isEmpty() ||
+        msg.flags.hasAny({
+            MessageFlag::System,
+            MessageFlag::Timeout,
+            MessageFlag::Untimeout,
+            MessageFlag::Centered,
+            MessageFlag::Subscription,
+            // reward redemptions carry their own header line and timestamp
+            MessageFlag::RedeemedChannelPointReward,
+            MessageFlag::ModerationAction,
+            MessageFlag::AutoMod,
+            MessageFlag::AutoModOffendingMessageHeader,
+            MessageFlag::ClearChat,
+            MessageFlag::ConnectedMessage,
+            MessageFlag::DisconnectedMessage,
+            MessageFlag::Debug,
+            MessageFlag::LiveUpdatesAdd,
+            MessageFlag::LiveUpdatesRemove,
+            MessageFlag::LiveUpdatesUpdate,
+            MessageFlag::UncategorizedNotification,
+            MessageFlag::WatchStreak,
+            MessageFlag::AsciiArt,
+        }))
+    {
+        return std::nullopt;
+    }
+
+    const bool hasUsername =
+        std::ranges::any_of(msg.elements, [](const auto &element) {
+            const auto &f = element->getFlags();
+            return f.has(MessageElementFlag::Username) &&
+                   !f.has(MessageElementFlag::RepliedMessage);
+        });
+    if (!hasUsername)
+    {
+        return std::nullopt;
+    }
+
+    auto self = getApp()->getAccounts()->twitch.getCurrent()->getUserName();
+    return !self.isEmpty() &&
+           self.compare(msg.loginName, Qt::CaseInsensitive) == 0;
+}
 
 void MessageLayout::updateBuffer(QPixmap *buffer,
                                  const MessagePaintContext &ctx)
@@ -385,18 +515,24 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
         return ctx.messageColors.regularBg;
     }();
 
+    // the color a highlight blends in; bubbles are tinted with it instead
+    std::optional<QColor> bubbleTint;
+    auto blendIn = [&](const QColor &overlay) {
+        bubbleTint = overlay;
+        return blendColors(backgroundColor, overlay);
+    };
+
     if (this->message_->flags.has(MessageFlag::FirstMessage) &&
         ctx.preferences.enableFirstMessageHighlight)
     {
-        backgroundColor = blendColors(
-            backgroundColor,
-            *ctx.colorProvider.color(ColorType::FirstMessageHighlight));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::FirstMessageHighlight));
     }
     else if (this->message_->flags.has(MessageFlag::WatchStreak) &&
              ctx.preferences.enableWatchStreakHighlight)
     {
-        backgroundColor = blendColors(
-            backgroundColor, *ctx.colorProvider.color(ColorType::WatchStreak));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::WatchStreak));
     }
     else if ((this->message_->flags.has(MessageFlag::Highlighted) ||
               this->message_->flags.has(MessageFlag::HighlightedWhisper)) &&
@@ -406,15 +542,13 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
         if (this->message_->highlightColor)
         {
             // Blend highlight color with usual background color
-            backgroundColor =
-                blendColors(backgroundColor, *this->message_->highlightColor);
+            backgroundColor = blendIn(*this->message_->highlightColor);
         }
     }
     else if (this->message_->flags.has(MessageFlag::Announcement) &&
              ctx.preferences.enableAnnouncementHighlight)
     {
-        backgroundColor = blendColors(
-            backgroundColor,
+        backgroundColor = blendIn(
             *ctx.colorProvider.color(colorTypeFromHelixAnnouncementColor(
                 this->message_->announcementColor,
                 ctx.preferences.enableColoredAnnouncementHighlight)));
@@ -423,8 +557,8 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
              ctx.preferences.enableSubHighlight)
     {
         // Blend highlight color with usual background color
-        backgroundColor = blendColors(
-            backgroundColor, *ctx.colorProvider.color(ColorType::Subscription));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::Subscription));
     }
     else if ((this->message_->flags.has(MessageFlag::RedeemedHighlight) ||
               this->message_->flags.has(
@@ -433,8 +567,7 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
     {
         // Blend highlight color with usual background color
         backgroundColor =
-            blendColors(backgroundColor,
-                        *ctx.colorProvider.color(ColorType::RedeemedHighlight));
+            blendIn(*ctx.colorProvider.color(ColorType::RedeemedHighlight));
     }
     else if (this->message_->flags.has(MessageFlag::AutoMod) ||
              this->message_->flags.has(MessageFlag::LowTrustUsers))
@@ -444,27 +577,72 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
              this->message_->flags.has(
                  MessageFlag::AutoModOffendingMessageHeader)))
         {
-            backgroundColor = blendColors(
-                backgroundColor,
-                *ctx.colorProvider.color(ColorType::AutomodHighlight));
+            backgroundColor =
+                blendIn(*ctx.colorProvider.color(ColorType::AutomodHighlight));
         }
         else
         {
             backgroundColor = QColor("#404040");
+            bubbleTint = QColor(0x40, 0x40, 0x40, 0x50);
         }
     }
     else if (this->message_->flags.has(MessageFlag::Debug))
     {
         backgroundColor = QColor("#4A273D");
+        bubbleTint = QColor(0x4a, 0x27, 0x3d, 0x50);
     }
     else if (this->message_->flags.has(MessageFlag::UncategorizedNotification))
     {
         // TODO: Give this a better/its own color :-)
-        backgroundColor = blendColors(
-            backgroundColor, *ctx.colorProvider.color(ColorType::Subscription));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::Subscription));
     }
 
-    painter.fillRect(buffer->rect(), backgroundColor);
+    if (this->container_.isBubble())
+    {
+        const auto &teams = getTheme()->teams;
+        painter.fillRect(buffer->rect(), ctx.messageColors.regularBg);
+
+        QColor bubbleColor =
+            this->container_.isSelfBubble() ? teams.ownBubble : teams.bubble;
+        if (bubbleTint)
+        {
+            // highlighted: tint the bubble instead of the whole row
+            bubbleColor = blendColors(bubbleColor, *bubbleTint);
+        }
+
+        painter.save();
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(bubbleColor);
+        const qreal radius = 6 * this->scale_;
+        painter.drawRoundedRect(this->container_.bubbleRect(), radius, radius);
+        painter.restore();
+
+        if (!this->container_.avatarRect().isNull())
+        {
+            teams::paintAvatar(painter, this->container_.avatarRect(),
+                               this->message_->displayName.isEmpty()
+                                   ? this->message_->loginName
+                                   : this->message_->displayName,
+                               true);
+        }
+        else if (this->container_.isSelfBubble())
+        {
+            // "seen" check next to own messages
+            const auto bubble = this->container_.bubbleRect();
+            const qreal size = 14 * this->scale_;
+            teams::paintIcon(
+                painter,
+                QRectF(bubble.right() + 6 * this->scale_,
+                       bubble.bottom() - size - 2 * this->scale_, size, size),
+                teams::icon::CheckCircle, teams.composerAccent, size * 0.9);
+        }
+    }
+    else
+    {
+        painter.fillRect(buffer->rect(), backgroundColor);
+    }
 
     // draw message
     this->container_.paintElements(painter, ctx);

@@ -17,6 +17,9 @@
 #include <QVBoxLayout>
 #include <QWidget>
 
+#include <functional>
+#include <vector>
+
 #include <memory>
 
 class QMimeData;
@@ -112,6 +115,9 @@ protected:
 
     void mousePressEvent(QMouseEvent *event) override;
 
+    /// Clickable icons painted in the Teams composer
+    std::vector<std::pair<QRectF, std::function<void()>>> teamsComposerHits_;
+
     virtual void giveFocus(Qt::FocusReason reason);
 
     QString handleSendMessage(const std::vector<QString> &arguments);
@@ -148,6 +154,8 @@ protected:
     int marginForTheme() const;
 
     void applyOuterMargin();
+    /// Teams composer icon row size for the current width (0 = full)
+    int teamsComposerStage() const;
 
     int replyMessageWidth() const;
 
@@ -169,13 +177,13 @@ protected:
         SvgButton *cancelReplyButton;
 
         // input widgets
-        QWidget *inputWrapper;
+        QWidget *inputWrapper{};
         QHBoxLayout *inputHbox;
         ResizingTextEdit *textEdit;
         QLabel *textEditLength;
         LabelButton *sendButton;
         QLabel *sendWaitStatus;
-        SvgButton *emoteButton;
+        SvgButton *emoteButton{};
         QWidget *historySearchWrap;
         QLineEdit *historySearchInput;
         QLabel *historySearchLabel;

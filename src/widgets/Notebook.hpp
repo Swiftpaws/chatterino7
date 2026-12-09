@@ -138,6 +138,11 @@ public:
     void refresh();
 
 protected:
+    /**
+     * @brief Show a popup informing the user of some big tab visibility changes
+     **/
+    void showTabVisibilityInfoPopup();
+
     bool getShowTabs() const;
     void setShowTabs(bool value);
 
@@ -221,11 +226,6 @@ private:
     void performVerticalLayout(const LayoutContext &ctx, bool animated);
 
     /**
-     * @brief Show a popup informing the user of some big tab visibility changes
-     **/
-    void showTabVisibilityInfoPopup();
-
-    /**
      * @brief Updates the visibility state of all tabs
      **/
     void updateTabVisibility();
@@ -293,6 +293,9 @@ public:
      */
     void toggleTabVisibility();
 
+    /// Also shows the "tabs hidden" info popup when hiding tabs
+    void setShowTabs(bool value);
+
     QAction *showAllTabsAction;
     QAction *onlyShowLiveTabsAction;
     QAction *hideAllTabsAction;
@@ -305,6 +308,14 @@ protected:
     void afterPageMoved() override;
 
 private:
+    /// In the Teams look the channels are listed in the sidebar instead
+    void applyTeamsTabVisibility();
+    bool tabsHiddenByTeams_ = false;
+    /// the user turned tabs back on while in Teams mode: leave them alone
+    bool tabsShownByUser_ = false;
+    /// Only the main window lists its channels in the Teams sidebar
+    bool hasTeamsSidebar_ = false;
+
     QAction *sortTabsAlphabeticallyAction_;
 
     void addCustomButtons();

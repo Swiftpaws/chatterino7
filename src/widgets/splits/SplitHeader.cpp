@@ -27,15 +27,18 @@
 #include "util/Helpers.hpp"
 #include "util/LayoutHelper.hpp"
 #include "util/MultiChannel.hpp"
+#include "util/TeamsAvatar.hpp"
 #include "widgets/buttons/DrawnButton.hpp"
 #include "widgets/buttons/LabelButton.hpp"
 #include "widgets/buttons/SvgButton.hpp"
 #include "widgets/dialogs/SettingsDialog.hpp"
 #include "widgets/helper/CommonTexts.hpp"
+#include "widgets/helper/NotebookTab.hpp"
 #include "widgets/Label.hpp"
 #include "widgets/splits/PinnedMessageWidget.hpp"
 #include "widgets/splits/Split.hpp"
 #include "widgets/splits/SplitContainer.hpp"
+#include "widgets/TeamsSidebar.hpp"
 #include "widgets/TooltipWidget.hpp"
 
 #include <QDrag>
@@ -45,6 +48,7 @@
 #include <QMimeData>
 #include <QPainter>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace Qt::StringLiterals;
@@ -418,6 +422,13 @@ void SplitHeader::initializeLayout()
         makeWidget<BaseWidget>([](auto w) {
             w->setScaleIndependentSize(8, 4);
         }),
+        // Teams: title, avatar and "Chat" tab are painted, this keeps space
+        this->teamsSpacer_ = makeWidget<QWidget>([](auto w) {
+            w->setSizePolicy(QSizePolicy::MinimumExpanding,
+                             QSizePolicy::Preferred);
+            w->setAttribute(Qt::WA_TransparentForMouseEvents);
+            w->hide();
+        }),
         // mode
         this->modeButton_ = makeWidget<LabelButton>([&](auto w) {
             w->setSizePolicy(QSizePolicy::Minimum, QSizePolicy::Minimum);
@@ -496,6 +507,484 @@ void SplitHeader::initializeLayout()
     this->setLayout(layout);
 
     this->setAddButtonVisible(false);
+    this->updateTeamsMode();
+}
+
+QString SplitHeader::teamsTitle() const
+{
+    if (auto *container =
+            dynamic_cast<SplitContainer *>(this->split_->parentWidget()))
+    {
+        if (auto *tab = container->getTab(); tab != nullptr &&
+                                             tab->hasCustomTitle() &&
+                                             container->getSplits().size() == 1)
+        {
+            return tab->getCustomTitle();
+        }
+    }
+    auto title = this->titleLabel_->getText();
+    return title;
+}
+
+void SplitHeader::renameChat()
+{
+    auto *container =
+        dynamic_cast<SplitContainer *>(this->split_->parentWidget());
+    if (container == nullptr)
+    {
+        return;
+    }
+    TeamsSidebar::renameTab(this, container->getTab());
+    this->update();
+}
+
+SplitHeader::TeamsHit SplitHeader::teamsHitAt(QPointF pos) const
+{
+    for (const auto &[rect, hit] : this->teamsHits_)
+    {
+        if (rect.contains(pos))
+        {
+            return hit;
+        }
+    }
+    return TeamsHit::None;
+}
+
+void SplitHeader::teamsActivate(TeamsHit hit, QPoint pos)
+{
+    auto popupAt = [this](std::unique_ptr<QMenu> menu, QPointF at) {
+        auto *m = menu.release();
+        m->setAttribute(Qt::WA_DeleteOnClose);
+        m->popup(this->mapToGlobal(at.toPoint()));
+    };
+    auto bottomLeftOf = [this](TeamsHit h) -> QPointF {
+        for (const auto &[rect, hit] : this->teamsHits_)
+        {
+            if (hit == h)
+            {
+                return rect.bottomLeft() + QPointF(0, 2);
+            }
+        }
+        return {};
+    };
+    (void)pos;
+
+    switch (hit)
+    {
+        case TeamsHit::Rename:
+            this->renameChat();
+            break;
+        case TeamsHit::Chip:
+            if (this->modeButton_->isEnabled())
+            {
+                popupAt(this->createChatModeMenu(),
+                        bottomLeftOf(TeamsHit::Chip));
+            }
+            break;
+        case TeamsHit::AddTab:
+            this->split_->addSibling();
+            break;
+        case TeamsHit::MeetNow:
+            this->split_->openBrowserPlayer();
+            break;
+        case TeamsHit::MeetMenu:
+        case TeamsHit::More:
+            popupAt(this->createMainMenu(), bottomLeftOf(hit));
+            break;
+        case TeamsHit::People:
+            this->split_->openChatterList();
+            break;
+        case TeamsHit::Search:
+            this->split_->showSearch(true);
+            break;
+        case TeamsHit::SplitView:
+            this->split_->popup();
+            break;
+        case TeamsHit::ChatTab:
+        case TeamsHit::Copilot:
+        case TeamsHit::Title:
+        case TeamsHit::None:
+            break;
+    }
+}
+
+void SplitHeader::paintTeams(QPainter &painter)
+{
+    using namespace teams;
+    const auto &t = this->theme->teams;
+    const auto s = this->scale();
+    const qreal h = this->height();
+    const qreal mid = h / 2.0;
+    const QColor iconColor = t.sidebarText;
+
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::TextAntialiasing);
+    painter.fillRect(this->rect(), t.headerBackground);
+    painter.fillRect(QRectF(0, h - 1, this->width(), 1), t.divider);
+    if (this->mapTo(this->window(), QPoint(0, 0)).y() < 80 * s)
+    {
+        // directly below the titlebar
+        painter.fillRect(QRectF(0, 0, this->width(), 1), t.titlebarBorder);
+    }
+
+    this->teamsHits_.clear();
+    auto hoverBg = [&](const QRectF &r, TeamsHit hit) {
+        this->teamsHits_.emplace_back(r, hit);
+        if (this->teamsHover_ == hit)
+        {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(t.sidebarBackground);
+            painter.drawRoundedRect(r, 4 * s, 4 * s);
+        }
+    };
+    auto iconButton = [&](qreal cx, char16_t glyph, TeamsHit hit,
+                          qreal glyphSize = 20) {
+        QRectF r(cx - 16 * s, mid - 16 * s, 32 * s, 32 * s);
+        hoverBg(r, hit);
+        paintIcon(painter, r, glyph,
+                  this->teamsHover_ == hit ? t.composerAccent : iconColor,
+                  glyphSize * s);
+        return r;
+    };
+
+    // ---------- measurements ----------
+    const QString title = this->teamsTitle();
+
+    const qreal avatarSize = 30 * s;
+    QRectF avatarRect(20 * s, mid - avatarSize / 2, avatarSize, avatarSize);
+
+    auto titleFont = uiFont(18 * s, 700);
+    QFontMetricsF titleMetrics(titleFont);
+    const qreal titleX = avatarRect.right() + 12 * s;
+
+    // chip text: live state, room modes go into its tooltip/menu
+    bool live = false;
+    QString count;
+    if (auto *tc =
+            dynamic_cast<TwitchChannel *>(this->split_->getChannel().get()))
+    {
+        live = tc->isLive();
+        int n = tc->chatterCount();
+        if (n <= 0 && live)
+        {
+            n = int(tc->accessStreamStatus()->viewerCount);
+        }
+        if (n <= 0)
+        {
+            n = int(tc->accessChatters()->size());
+        }
+        if (n > 0)
+        {
+            count = n >= 10000 ? QString::number(n / 1000) + "k"
+                               : QString::number(n);
+        }
+    }
+    const QString chipText =
+        live ? QStringLiteral("Live") : QStringLiteral("Twitch");
+    auto chipFont = uiFont(13 * s);
+    QFontMetricsF chipMetrics(chipFont);
+    const qreal chipW = 28 * s + chipMetrics.horizontalAdvance(chipText);
+
+    auto tabFont = uiFont(14 * s, 600);
+    QFontMetricsF tabMetrics(tabFont);
+    const QString chat = QStringLiteral("Chat");
+    const qreal tabW = tabMetrics.horizontalAdvance(chat);
+
+    auto countFont = uiFont(13 * s, 600);
+    const qreal countW =
+        count.isEmpty() ? 0 : QFontMetricsF(countFont).horizontalAdvance(count);
+    auto meetFont = uiFont(14 * s, 600);
+    const QString meet = QStringLiteral("Meet now");
+    const qreal meetTextW = QFontMetricsF(meetFont).horizontalAdvance(meet);
+
+    const qreal right = this->teamsSpacer_->geometry().right();
+
+    // Narrow splits drop items in stages so nothing overlaps:
+    // 1: "Meet now" text, 2: Copilot + pop out, 3: chip, 4: meet + people,
+    // 5: add-split button, 6: "Chat" tab, 7: rename pencil, 8: search
+    // (both stay reachable through the split menu and Ctrl+F)
+    auto rightWidth = [&](int stage) {
+        qreal w = 40 * s + (stage >= 8 ? 0 : stage >= 2 ? 36 : 108) * s;
+        if (stage < 4)
+        {
+            w += 26 * s + 10 * s + 36 * s + (stage >= 3 ? 0 : countW);
+            w += 34 * s + (stage >= 1 ? 32 * s : meetTextW + 40 * s);
+        }
+        return w + 4 * s;
+    };
+    // the decorative items go before the name is shortened; the viewer
+    // count goes with the chip (stage 3)
+    const qreal fullTitleW =
+        std::min<qreal>(titleMetrics.horizontalAdvance(title) + 2, 260 * s);
+    auto titleNeed = [&](int stage) {
+        return stage >= 5 ? std::min<qreal>(60 * s, fullTitleW) : fullTitleW;
+    };
+    auto leftNeed = [&](int stage) {
+        // gap after the title, then the chip (if shown) and the pencil
+        qreal w = titleX + titleNeed(stage) + 16 * s +
+                  (stage >= 3 ? 0 : chipW + 4 * s) + (stage >= 7 ? 0 : 42 * s);
+        if (stage < 6)
+        {
+            w += tabW + 16 * s;
+        }
+        if (stage < 5)
+        {
+            w += 28 * s;
+        }
+        return w;
+    };
+    int stage = 0;
+    while (stage < 8 && right - rightWidth(stage) < leftNeed(stage))
+    {
+        stage++;
+    }
+    const bool showMeetText = stage < 1;
+    const bool showExtraIcons = stage < 2;
+    const bool showChip = stage < 3;
+    const bool showMeet = stage < 4;
+    const bool showAddTab = stage < 5;
+    const bool showChatTab = stage < 6;
+    const bool showRename = stage < 7;
+    const bool showSearch = stage < 8;
+
+    // ---------- right side (laid out right to left) ----------
+    qreal x = right - 8 * s;
+
+    x -= 16 * s;
+    iconButton(x, icon::More, TeamsHit::More);
+    if (showExtraIcons)
+    {
+        x -= 36 * s;
+        iconButton(x, icon::PanelRight, TeamsHit::SplitView, 18);
+    }
+    if (showSearch)
+    {
+        x -= 36 * s;
+        iconButton(x, icon::Search, TeamsHit::Search, 18);
+    }
+    if (showExtraIcons)
+    {
+        x -= 36 * s;
+        iconButton(x, icon::Chat, TeamsHit::Copilot, 18);
+    }
+    x -= 16 * s;
+
+    if (showMeet)
+    {
+        x -= 10 * s;
+        painter.fillRect(QRectF(x, mid - 10 * s, 1, 20 * s), t.divider);
+
+        // participants
+        {
+            const qreal shownCountW = showChip ? countW : 0;
+            const qreal w = 28 * s + shownCountW + 8 * s;
+            QRectF r(x - 10 * s - w, mid - 16 * s, w, 32 * s);
+            hoverBg(r, TeamsHit::People);
+            paintIcon(painter,
+                      QRectF(r.left() + 4 * s, r.top(), 22 * s, r.height()),
+                      icon::People, iconColor, 18 * s);
+            painter.setFont(countFont);
+            painter.setPen(iconColor);
+            if (showChip)
+            {
+                painter.drawText(
+                    QRectF(r.left() + 27 * s, r.top(), countW + 2, r.height()),
+                    Qt::AlignVCenter | Qt::AlignLeft, count);
+            }
+            x = r.left();
+        }
+
+        // Meet now + chevron
+        {
+            QRectF chevron(x - 8 * s - 24 * s, mid - 16 * s, 24 * s, 32 * s);
+            hoverBg(chevron, TeamsHit::MeetMenu);
+            paintIcon(painter, chevron, icon::ChevronDown, iconColor, 12 * s);
+
+            const qreal w = showMeetText ? meetTextW + 40 * s : 32 * s;
+            QRectF r(chevron.left() - 2 * s - w, mid - 16 * s, w, 32 * s);
+            hoverBg(r, TeamsHit::MeetNow);
+            paintIcon(painter,
+                      QRectF(r.left() + 4 * s, r.top(), 24 * s, r.height()),
+                      icon::Video, iconColor, 18 * s);
+            if (showMeetText)
+            {
+                painter.setFont(meetFont);
+                painter.setPen(iconColor);
+                painter.drawText(QRectF(r.left() + 32 * s, r.top(),
+                                        meetTextW + 2, r.height()),
+                                 Qt::AlignVCenter | Qt::AlignLeft, meet);
+            }
+            x = r.left();
+        }
+    }
+    const qreal rightLimit = x - 4 * s;
+
+    // ---------- left side ----------
+    paintAvatar(painter, avatarRect, title);
+
+    // space the fixed items need after the title
+    const qreal after = leftNeed(stage) - titleX - titleNeed(stage);
+    const QString elided = titleMetrics.elidedText(
+        title, Qt::ElideRight,
+        std::max<qreal>(40 * s, rightLimit - titleX - after));
+    const qreal titleW = titleMetrics.horizontalAdvance(elided);
+    painter.setFont(titleFont);
+    painter.setPen(this->theme->splits.header.text);
+    QRectF titleRect(titleX, 0, titleW + 2, h);
+    painter.drawText(titleRect, Qt::AlignVCenter | Qt::AlignLeft, elided);
+    this->teamsHits_.emplace_back(titleRect, TeamsHit::Title);
+
+    qreal cx = titleRect.right() + 16 * s;
+
+    // chip
+    if (showChip)
+    {
+        QRectF chip(cx, mid - 12 * s, chipW, 24 * s);
+        this->teamsHits_.emplace_back(chip, TeamsHit::Chip);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(this->teamsHover_ == TeamsHit::Chip
+                             ? t.divider
+                             : QColor(0xeb, 0xeb, 0xeb));
+        painter.drawRoundedRect(chip, 4 * s, 4 * s);
+        if (live)
+        {
+            painter.setBrush(QColor(0xc4, 0x31, 0x4b));
+            painter.drawEllipse(
+                QPointF(chip.left() + 12 * s, chip.center().y()), 4 * s, 4 * s);
+        }
+        else
+        {
+            paintIcon(
+                painter,
+                QRectF(chip.left() + 3 * s, chip.top(), 20 * s, chip.height()),
+                icon::People, iconColor, 13 * s);
+        }
+        painter.setFont(chipFont);
+        painter.setPen(iconColor);
+        painter.drawText(chip.adjusted(23 * s, 0, 0, 0),
+                         Qt::AlignVCenter | Qt::AlignLeft, chipText);
+        cx = chip.right() + 4 * s;
+    }
+
+    // rename pencil
+    if (showRename)
+    {
+        QRectF r(cx, mid - 14 * s, 28 * s, 28 * s);
+        hoverBg(r, TeamsHit::Rename);
+        paintIcon(painter, r, icon::Edit,
+                  this->teamsHover_ == TeamsHit::Rename ? t.composerAccent
+                                                        : iconColor,
+                  16 * s);
+        cx = r.right() + 14 * s;
+    }
+
+    // "Chat" tab
+    if (showChatTab)
+    {
+        painter.setFont(tabFont);
+        painter.setPen(t.sidebarText);
+        QRectF r(cx, 0, tabW + 2, h);
+        painter.drawText(r, Qt::AlignVCenter | Qt::AlignLeft, chat);
+        this->teamsHits_.emplace_back(r, TeamsHit::ChatTab);
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(t.composerAccent);
+        const qreal lh = 3 * s;
+        painter.drawRoundedRect(QRectF(cx, h - lh - 1, tabW, lh), lh / 2,
+                                lh / 2);
+        cx = r.right() + 16 * s;
+    }
+
+    // add tab (plus in a rounded square)
+    if (showAddTab)
+    {
+        QRectF r(cx, mid - 14 * s, 28 * s, 28 * s);
+        hoverBg(r, TeamsHit::AddTab);
+        QRectF box(r.center().x() - 8 * s, r.center().y() - 8 * s, 16 * s,
+                   16 * s);
+        painter.setPen(QPen(iconColor, 1.1 * s));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawRoundedRect(box, 3 * s, 3 * s);
+        paintIcon(painter, box, icon::Add, iconColor, 10 * s);
+    }
+
+    // tooltips for the painted controls
+    // a hovered control may have collapsed away
+    if (this->teamsHover_ != TeamsHit::None &&
+        std::none_of(this->teamsHits_.begin(), this->teamsHits_.end(),
+                     [this](const auto &h) {
+                         return h.second == this->teamsHover_;
+                     }))
+    {
+        this->teamsHover_ = TeamsHit::None;
+        this->setCursor(Qt::ArrowCursor);
+    }
+    QString tip;
+    switch (this->teamsHover_)
+    {
+        case TeamsHit::Rename:
+            tip = QStringLiteral("Rename chat");
+            break;
+        case TeamsHit::Chip:
+            tip = this->teamsRoomModes_.isEmpty()
+                      ? QStringLiteral("Room modes")
+                      : QStringLiteral("Room modes: ") + this->teamsRoomModes_;
+            break;
+        case TeamsHit::AddTab:
+            tip = QStringLiteral("Add split");
+            break;
+        case TeamsHit::MeetNow:
+            tip = QStringLiteral("Open stream in browser player");
+            break;
+        case TeamsHit::People:
+            tip = QStringLiteral("Chatters");
+            break;
+        case TeamsHit::Search:
+            tip = QStringLiteral("Search messages");
+            break;
+        case TeamsHit::SplitView:
+            tip = QStringLiteral("Pop out");
+            break;
+        case TeamsHit::More:
+        case TeamsHit::MeetMenu:
+            tip = QStringLiteral("More options");
+            break;
+        default:
+            break;
+    }
+    if (this->toolTip() != tip)
+    {
+        this->setToolTip(tip);
+    }
+}
+
+void SplitHeader::updateTeamsMode()
+{
+    const bool teams = this->theme->teams.enabled;
+    this->titleLabel_->setVisible(!teams);
+    this->teamsSpacer_->setVisible(teams);
+    this->setMouseTracking(teams);
+    if (teams)
+    {
+        this->modeButton_->hide();
+        this->chattersButton_->hide();
+        this->dropdownButton_->hide();
+        this->addButton_->hide();
+    }
+    else
+    {
+        this->dropdownButton_->show();
+        if (this->teamsModeActive_)
+        {
+            // back from Teams: let the classic logic decide again
+            this->addButton_->setVisible(this->addButtonWanted_);
+            this->updateRoomModes();
+            this->updateIcons();
+        }
+    }
+    this->teamsModeActive_ = teams;
+
+    const auto scale = this->scale();
+    this->setFixedHeight(int((teams ? 60 : BUTTON_WIDTH) * scale));
 }
 
 std::unique_ptr<QMenu> SplitHeader::createMainMenu()
@@ -891,13 +1380,18 @@ void SplitHeader::updateRoomModes()
                                                      -1);
         }
         cleanRoomModeText(text, twitchChannel->hasModRights());
+        if (this->theme->teams.enabled)
+        {
+            text.replace(QChar('\n'), QChar(' '));
+        }
 
         // set the label text
 
+        this->teamsRoomModes_ = text;
         if (!text.isEmpty())
         {
             this->modeButton_->setText(text);
-            this->modeButton_->show();
+            this->modeButton_->setVisible(!this->theme->teams.enabled);
         }
         else
         {
@@ -913,10 +1407,11 @@ void SplitHeader::updateRoomModes()
         QString text = formatRoomModeUnclean(kc->roomModes());
         cleanRoomModeText(text, false);
 
+        this->teamsRoomModes_ = text;
         if (!text.isEmpty())
         {
             this->modeButton_->setText(text);
-            this->modeButton_->show();
+            this->modeButton_->setVisible(!this->theme->teams.enabled);
         }
         else
         {
@@ -925,6 +1420,7 @@ void SplitHeader::updateRoomModes()
     }
     else
     {
+        this->teamsRoomModes_.clear();
         this->modeButton_->hide();
     }
 }
@@ -994,6 +1490,7 @@ void SplitHeader::scaleChangedEvent(float scale)
     int addSplitWidth = int(ADD_SPLIT_BUTTON_WIDTH * scale);
 
     this->setFixedHeight(w);
+    this->updateTeamsMode();
     this->dropdownButton_->setFixedWidth(w);
     this->moderationButton_->setFixedWidth(w);
     this->chattersButton_->setFixedWidth(w);
@@ -1004,7 +1501,8 @@ void SplitHeader::scaleChangedEvent(float scale)
 
 void SplitHeader::setAddButtonVisible(bool value)
 {
-    this->addButton_->setVisible(value);
+    this->addButtonWanted_ = value;
+    this->addButton_->setVisible(value && !this->theme->teams.enabled);
 }
 
 void SplitHeader::updatePinButton()
@@ -1143,6 +1641,7 @@ void SplitHeader::updateChannelText()
     }
 
     this->titleLabel_->setText(title.isEmpty() ? "<empty>" : title);
+    this->update();
 }
 
 void SplitHeader::updateIcons()
@@ -1178,7 +1677,8 @@ void SplitHeader::updateIcons()
             this->moderationButton_->hide();
         }
 
-        if (channel->hasModRights() && channel->isTwitchChannel())
+        if (channel->hasModRights() && channel->isTwitchChannel() &&
+            !this->theme->teams.enabled)
         {
             this->chattersButton_->show();
         }
@@ -1207,6 +1707,12 @@ void SplitHeader::paintEvent(QPaintEvent * /*event*/)
         border = this->theme->splits.header.focusedBorder;
     }
 
+    if (this->theme->teams.enabled)
+    {
+        this->paintTeams(painter);
+        return;
+    }
+
     painter.fillRect(this->rect(), background);
     painter.setPen(border);
     painter.drawRect(0, 0, this->width() - 1, this->height() - 2);
@@ -1215,6 +1721,17 @@ void SplitHeader::paintEvent(QPaintEvent * /*event*/)
 
 void SplitHeader::mousePressEvent(QMouseEvent *event)
 {
+    if (this->theme->teams.enabled && event->button() == Qt::LeftButton)
+    {
+        auto hit = this->teamsHitAt(event->position());
+        if (hit != TeamsHit::None && hit != TeamsHit::Title)
+        {
+            this->split_->setFocus(Qt::MouseFocusReason);
+            this->teamsActivate(hit, event->pos());
+            return;
+        }
+    }
+
     switch (event->button())
     {
         case Qt::LeftButton: {
@@ -1253,6 +1770,18 @@ void SplitHeader::mouseReleaseEvent(QMouseEvent * /*event*/)
 
 void SplitHeader::mouseMoveEvent(QMouseEvent *event)
 {
+    if (this->theme->teams.enabled)
+    {
+        auto hit = this->teamsHitAt(event->position());
+        if (hit != this->teamsHover_)
+        {
+            this->teamsHover_ = hit;
+            this->setCursor(hit != TeamsHit::None && hit != TeamsHit::Title
+                                ? Qt::PointingHandCursor
+                                : Qt::ArrowCursor);
+            this->update();
+        }
+    }
     if (this->dragging_)
     {
         if (distance(this->dragStart_, event->pos()) > 15 * this->scale())
@@ -1265,6 +1794,22 @@ void SplitHeader::mouseMoveEvent(QMouseEvent *event)
 
 void SplitHeader::mouseDoubleClickEvent(QMouseEvent *event)
 {
+    if (this->theme->teams.enabled && event->button() == Qt::LeftButton)
+    {
+        const auto hit = this->teamsHitAt(event->position());
+        if (hit == TeamsHit::Title)
+        {
+            this->renameChat();
+            this->doubleClicked_ = true;
+            return;
+        }
+        if (hit != TeamsHit::None)
+        {
+            // a painted button: its press already ran the action
+            this->doubleClicked_ = true;
+            return;
+        }
+    }
     if (event->button() == Qt::LeftButton)
     {
         this->split_->changeChannel();
@@ -1308,6 +1853,11 @@ void SplitHeader::enterEvent(QEnterEvent *event)
 void SplitHeader::leaveEvent(QEvent *event)
 {
     this->tooltipWidget_->hide();
+    if (this->teamsHover_ != TeamsHit::None)
+    {
+        this->teamsHover_ = TeamsHit::None;
+        this->update();
+    }
 
     BaseWidget::leaveEvent(event);
 }
@@ -1326,6 +1876,7 @@ void SplitHeader::themeChangedEvent()
         palette.setColor(QPalette::WindowText, this->theme->splits.header.text);
     }
     this->titleLabel_->setPalette(palette);
+    this->updateTeamsMode();
 
     // Re-apply pin button color to respect updated theme
     this->updatePinButton();

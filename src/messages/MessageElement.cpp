@@ -820,25 +820,52 @@ void TextElement::addToContainer(MessageLayoutContainer &container,
 
     if (this->matchesFlags(ctx.flags))
     {
-        auto metrics =
-            app->getFonts()->getFontMetrics(this->style_, container.getScale());
+        // Teams bubbles show "Name  time" in a small grey header line
+        const bool bubbleHeader =
+            container.isBubble() &&
+            this->getFlags().hasAny({MessageElementFlag::Username,
+                                     MessageElementFlag::Timestamp}) &&
+            !this->getFlags().has(MessageElementFlag::RepliedMessage);
+        const FontStyle style =
+            bubbleHeader ? FontStyle::ChatMediumSmall : this->style_;
 
-        for (const auto &word : this->words_)
+        auto metrics =
+            app->getFonts()->getFontMetrics(style, container.getScale());
+
+        for (const auto &originalWord : this->words_)
         {
             auto wordId = container.nextWordId();
+            QString word = originalWord;
+            QString copySuffix;
+            if (bubbleHeader &&
+                this->getFlags().has(MessageElementFlag::Username) &&
+                word.endsWith(':'))
+            {
+                word.chop(1);
+                copySuffix = QStringLiteral(":");
+            }
 
             auto getTextLayoutElement = [&](QString text, qreal width,
                                             bool hasTrailingSpace) {
                 auto color = this->color_.getColor(ctx.messageColors);
                 app->getThemes()->normalizeColor(color);
+                if (bubbleHeader)
+                {
+                    color = app->getThemes()->teams.metaText;
+                }
 
                 auto *e = new TextLayoutElement(
-                    *this, text, QSizeF(width, metrics.height()), color,
-                    this->style_, this->color_.type(), container.getScale(),
+                    *this, text, QSizeF(width, metrics.height()), color, style,
+                    this->color_.type(), container.getScale(),
                     container.getImageScale() / container.getScale());
                 e->setTrailingSpace(hasTrailingSpace);
                 e->setText(text);
                 e->setWordId(wordId);
+                // wrapped names: only the last fragment gets the colon
+                if (!copySuffix.isEmpty() && word.endsWith(text))
+                {
+                    e->setCopySuffix(copySuffix);
+                }
 
                 return e;
             };
@@ -872,8 +899,7 @@ void TextElement::addToContainer(MessageLayoutContainer &container,
             // we have to fall back to using horizontalAdvance which has some
             // corner cases when processing whole words (see #5944).
 #ifdef CHATTERINO_WITH_PRIVATE_QT_API
-            auto font =
-                app->getFonts()->getFont(this->style_, container.getScale());
+            auto font = app->getFonts()->getFont(style, container.getScale());
 
             // This code is similar to the one from QTextEngine::elidedText in
             // the mode Qt::ElideRight (because that's essentially what we're
@@ -1432,6 +1458,24 @@ void TimestampElement::addToContainer(MessageLayoutContainer &container,
         {
             this->format_ = getSettings()->timestampFormat.getValue();
             this->element_.reset(this->formatTime(this->time_));
+            // teamsElement_ doesn't depend on the format, keep it alive for
+            // views that haven't been laid out again yet
+        }
+
+        // Teams bubbles show 24h times unless the user picked a format.
+        // Views of one message can disagree (overlays have no bubbles), so
+        // the 24h text is a separate element: replacing the shared one would
+        // free elements another view's layout still points to.
+        if (ctx.messageColors.teamsBubbles &&
+            this->format_ == getSettings()->timestampFormat.getDefaultValue())
+        {
+            if (!this->teamsElement_)
+            {
+                this->teamsElement_.reset(
+                    this->formatTime(this->time_, QStringLiteral("HH:mm")));
+            }
+            this->teamsElement_->addToContainer(container, ctx);
+            return;
         }
 
         this->element_->addToContainer(container, ctx);
@@ -1440,9 +1484,15 @@ void TimestampElement::addToContainer(MessageLayoutContainer &container,
 
 TextElement *TimestampElement::formatTime(const QTime &time)
 {
+    return this->formatTime(time, getSettings()->timestampFormat.getValue());
+}
+
+TextElement *TimestampElement::formatTime(const QTime &time,
+                                          const QString &timeFormat)
+{
     static QLocale locale("en_US");
 
-    QString format = locale.toString(time, getSettings()->timestampFormat);
+    QString format = locale.toString(time, timeFormat);
 
     auto *text = new TextElement(format, this->getFlags(), MessageColor::System,
                                  FontStyle::TimestampMedium);
@@ -1455,6 +1505,10 @@ MessageElement *TimestampElement::setLink(const Link &link)
 {
     MessageElement::setLink(link);
     this->element_->setLink(link);
+    if (this->teamsElement_)
+    {
+        this->teamsElement_->setLink(link);
+    }
     return this;
 }
 
