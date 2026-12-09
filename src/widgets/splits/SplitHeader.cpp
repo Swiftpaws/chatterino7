@@ -707,15 +707,22 @@ void SplitHeader::paintTeams(QPainter &painter)
         qreal w = 40 * s + (stage >= 8 ? 0 : stage >= 2 ? 36 : 108) * s;
         if (stage < 4)
         {
-            w += 26 * s + 10 * s + 36 * s + countW;
+            w += 26 * s + 10 * s + 36 * s + (stage >= 3 ? 0 : countW);
             w += 34 * s + (stage >= 1 ? 32 * s : meetTextW + 40 * s);
         }
-        return w + 16 * s;
+        return w + 4 * s;
+    };
+    // the decorative items go before the name is shortened; the viewer
+    // count goes with the chip (stage 3)
+    const qreal fullTitleW =
+        std::min<qreal>(titleMetrics.horizontalAdvance(title) + 2, 260 * s);
+    auto titleNeed = [&](int stage) {
+        return stage >= 5 ? std::min<qreal>(60 * s, fullTitleW) : fullTitleW;
     };
     auto leftNeed = [&](int stage) {
         // gap after the title, then the chip (if shown) and the pencil
-        qreal w = titleX + 60 * s + 16 * s + (stage >= 3 ? 0 : chipW + 4 * s) +
-                  (stage >= 7 ? 0 : 42 * s);
+        qreal w = titleX + titleNeed(stage) + 16 * s +
+                  (stage >= 3 ? 0 : chipW + 4 * s) + (stage >= 7 ? 0 : 42 * s);
         if (stage < 6)
         {
             w += tabW + 16 * s;
@@ -769,7 +776,8 @@ void SplitHeader::paintTeams(QPainter &painter)
 
         // participants
         {
-            const qreal w = 28 * s + countW + 8 * s;
+            const qreal shownCountW = showChip ? countW : 0;
+            const qreal w = 28 * s + shownCountW + 8 * s;
             QRectF r(x - 10 * s - w, mid - 16 * s, w, 32 * s);
             hoverBg(r, TeamsHit::People);
             paintIcon(painter,
@@ -777,9 +785,12 @@ void SplitHeader::paintTeams(QPainter &painter)
                       icon::People, iconColor, 18 * s);
             painter.setFont(countFont);
             painter.setPen(iconColor);
-            painter.drawText(
-                QRectF(r.left() + 27 * s, r.top(), countW + 2, r.height()),
-                Qt::AlignVCenter | Qt::AlignLeft, count);
+            if (showChip)
+            {
+                painter.drawText(
+                    QRectF(r.left() + 27 * s, r.top(), countW + 2, r.height()),
+                    Qt::AlignVCenter | Qt::AlignLeft, count);
+            }
             x = r.left();
         }
 
@@ -806,13 +817,13 @@ void SplitHeader::paintTeams(QPainter &painter)
             x = r.left();
         }
     }
-    const qreal rightLimit = x - 16 * s;
+    const qreal rightLimit = x - 4 * s;
 
     // ---------- left side ----------
     paintAvatar(painter, avatarRect, title);
 
     // space the fixed items need after the title
-    const qreal after = leftNeed(stage) - titleX - 60 * s;
+    const qreal after = leftNeed(stage) - titleX - titleNeed(stage);
     const QString elided = titleMetrics.elidedText(
         title, Qt::ElideRight,
         std::max<qreal>(40 * s, rightLimit - titleX - after));
