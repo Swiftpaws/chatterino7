@@ -84,6 +84,8 @@ private:
 
     std::weak_ptr<Channel> channel_;
     const void *newestMessage_ = nullptr;
+    /// History is prepended, so the newest message alone misses it
+    size_t messageCount_ = 0;
     QElapsedTimer lastChatsRefresh_;
     QString channelsSignature_;
     Filter filter_ = Filter::All;
@@ -99,8 +101,13 @@ class TeamsSearchButton : public Button
 public:
     explicit TeamsSearchButton(BaseWidget *parent = nullptr);
 
+    /// 664px wide like Teams, but shrinks on narrow windows
+    QSize sizeHint() const override;
+    QSize minimumSizeHint() const override;
+
 protected:
     void paintContent(QPainter &painter) override;
+    void scaleChangedEvent(float scale) override;
 };
 
 /// Round initials avatar for the current account in the titlebar

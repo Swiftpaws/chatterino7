@@ -21,6 +21,7 @@
 #include "singletons/Updates.hpp"
 #include "singletons/WindowManager.hpp"
 #include "util/RapidJsonSerializeQSize.hpp"
+#include "util/TeamsAvatar.hpp"
 #include "widgets/AccountSwitchPopup.hpp"
 #include "widgets/buttons/InitUpdateButton.hpp"
 #include "widgets/buttons/LabelButton.hpp"
@@ -28,8 +29,6 @@
 #include "widgets/buttons/TitlebarButton.hpp"
 #include "widgets/dialogs/SettingsDialog.hpp"
 #include "widgets/dialogs/switcher/QuickSwitcherPopup.hpp"
-#include "util/TeamsAvatar.hpp"
-#include "widgets/TeamsSidebar.hpp"
 #include "widgets/dialogs/UpdateDialog.hpp"
 #include "widgets/dialogs/WelcomeDialog.hpp"
 #include "widgets/helper/NotebookTab.hpp"
@@ -37,6 +36,7 @@
 #include "widgets/splits/ClosedSplits.hpp"
 #include "widgets/splits/Split.hpp"
 #include "widgets/splits/SplitContainer.hpp"
+#include "widgets/TeamsSidebar.hpp"
 
 #ifndef NDEBUG
 #    include "providers/twitch/PubSubManager.hpp"
@@ -329,7 +329,7 @@ void Window::addTeamsTitlebar()
     this->teamsTitlebarItems_.push_back(forward);
 
     auto *search = new TeamsSearchButton;
-    search->setScaleIndependentSize(664, 48);
+    search->setScaleIndependentHeight(48);
     QObject::connect(search, &Button::leftClicked, this, [this] {
         auto *quickSwitcher = new QuickSwitcherPopup(this);
         quickSwitcher->show();

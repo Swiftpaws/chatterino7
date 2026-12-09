@@ -82,13 +82,11 @@ protected:
         qreal top = 0;
         if (this->topLine_)
         {
-            painter.fillRect(
-                QRectF(16 * s, 4 * s, this->width() - 32 * s, 1),
-                t.divider);
+            painter.fillRect(QRectF(16 * s, 4 * s, this->width() - 32 * s, 1),
+                             t.divider);
             top = 10 * s;
         }
-        QRectF row(16 * s, top, this->width() - 32 * s,
-                   this->height() - top);
+        QRectF row(16 * s, top, this->width() - 32 * s, this->height() - top);
 
         if (this->hovered_)
         {
@@ -101,8 +99,7 @@ protected:
         if (!this->bold_)
         {
             paintIcon(painter, QRectF(16 * s, row.top(), 16 * s, row.height()),
-                      this->collapsed_ ? icon::ChevronRight
-                                       : icon::ChevronDown,
+                      this->collapsed_ ? icon::ChevronRight : icon::ChevronDown,
                       t.sidebarText, 9 * s);
         }
         else
@@ -117,9 +114,8 @@ protected:
 
         if (this->showAdd_)
         {
-            this->addRect_ =
-                QRectF(row.right() - 28 * s, row.center().y() - 14 * s,
-                       28 * s, 28 * s);
+            this->addRect_ = QRectF(row.right() - 28 * s,
+                                    row.center().y() - 14 * s, 28 * s, 28 * s);
             if (this->addHovered_)
             {
                 painter.setPen(Qt::NoPen);
@@ -268,8 +264,8 @@ public:
             const qreal d = 8 * s;
             painter->setPen(Qt::NoPen);
             painter->setBrush(QColor(0xc4, 0x31, 0x4b));
-            painter->drawEllipse(QRectF(rightEdge - d, row.center().y() - d / 2,
-                                        d, d));
+            painter->drawEllipse(
+                QRectF(rightEdge - d, row.center().y() - d / 2, d, d));
             rightEdge -= d + 8 * s;
         }
 
@@ -377,16 +373,15 @@ TeamsSidebar::TeamsSidebar(Window *window)
                      });
 
     // channels: select / rename / close
-    QObject::connect(
-        this->channelsList_, &QListView::clicked, this,
-        [this](const QModelIndex &idx) {
-            if (auto *page = this->pageAt(idx))
-            {
-                this->window_->getNotebook().select(page);
-            }
-            this->refreshChannels(true);
-            this->refreshChatters(true);
-        });
+    QObject::connect(this->channelsList_, &QListView::clicked, this,
+                     [this](const QModelIndex &idx) {
+                         if (auto *page = this->pageAt(idx))
+                         {
+                             this->window_->getNotebook().select(page);
+                         }
+                         this->refreshChannels(true);
+                         this->refreshChatters(true);
+                     });
     QObject::connect(this->channelsList_, &QListView::doubleClicked, this,
                      [this](const QModelIndex &idx) {
                          if (auto *page = this->pageAt(idx))
@@ -396,17 +391,16 @@ TeamsSidebar::TeamsSidebar(Window *window)
                          }
                      });
     this->channelsList_->setContextMenuPolicy(Qt::CustomContextMenu);
-    QObject::connect(this->channelsList_,
-                     &QListView::customContextMenuRequested, this,
-                     [this](const QPoint &pos) {
-                         auto idx = this->channelsList_->indexAt(pos);
-                         if (idx.isValid())
-                         {
-                             this->showChannelMenu(
-                                 idx, this->channelsList_->viewport()->mapToGlobal(
-                                          pos));
-                         }
-                     });
+    QObject::connect(
+        this->channelsList_, &QListView::customContextMenuRequested, this,
+        [this](const QPoint &pos) {
+            auto idx = this->channelsList_->indexAt(pos);
+            if (idx.isValid())
+            {
+                this->showChannelMenu(
+                    idx, this->channelsList_->viewport()->mapToGlobal(pos));
+            }
+        });
 
     // Only ticks while the sidebar is shown (see showEvent/hideEvent)
     this->refreshTimer_.setInterval(500);
@@ -557,9 +551,13 @@ void TeamsSidebar::updateChannelsHeight()
                    ? 0
                    : this->channelsModel_->rowCount();
     int wanted = rows * int(ROW_HEIGHT * s) + (rows > 0 ? int(8 * s) : 0);
+    // never taller than what is left below the top area and both headers
+    const int available = std::max(0, this->height() - this->topHeight() -
+                                          this->chatsHeader_->height() -
+                                          this->channelsHeader_->height());
     int maxHeight = this->chatsHeader_->collapsed()
-                        ? this->height()
-                        : int(this->height() * 0.4);
+                        ? available
+                        : std::min(available, int(this->height() * 0.4));
     this->channelsList_->setFixedHeight(std::min(wanted, maxHeight));
     this->channelsList_->setVisible(rows > 0);
 }
@@ -582,7 +580,9 @@ void TeamsSidebar::refreshChannels(bool force)
             continue;
         }
         auto *tab = page->getTab();
-        signature += tab->getTitle() + '\x1f' +
+        // page identity too: a replaced page can share every visible trait
+        signature += QString::number(quintptr(page), 16) + '\x1f' +
+                     tab->getTitle() + '\x1f' +
                      QString::number(int(tab->highlightState())) +
                      (tab->isLive() ? u"L"_s : u"-"_s) +
                      (page == selected ? u"S"_s : u"-"_s) + '\x1e';
@@ -604,9 +604,9 @@ void TeamsSidebar::refreshChannels(bool force)
         auto *tab = page->getTab();
         auto *item = new QStandardItem(tab->getTitle());
         item->setData(true, SQUARE_ROLE);
-        item->setData(page != selected &&
-                          tab->highlightState() != HighlightState::None,
-                      BOLD_ROLE);
+        item->setData(
+            page != selected && tab->highlightState() != HighlightState::None,
+            BOLD_ROLE);
         item->setData(tab->isLive(), LIVE_ROLE);
         item->setData(QVariant::fromValue(static_cast<void *>(page)),
                       PAGE_ROLE);
@@ -631,9 +631,11 @@ void TeamsSidebar::refreshChatters(bool force)
     // cheap check first; only copy the snapshot when something changed
     auto last = channel ? channel->getLastMessage() : nullptr;
     const void *newest = last.get();
+    const size_t count = channel ? channel->countMessages() : 0;
 
     const bool sameChannel = channel == this->channel_.lock();
-    if (!force && sameChannel && newest == this->newestMessage_)
+    if (!force && sameChannel && newest == this->newestMessage_ &&
+        count == this->messageCount_)
     {
         return;
     }
@@ -662,10 +664,12 @@ void TeamsSidebar::refreshChatters(bool force)
     }
     this->channel_ = channel;
     this->newestMessage_ = newest;
+    this->messageCount_ = count;
 
     const QString selectedLogin =
-        sameChannel ? this->chatsList_->currentIndex().data(LOGIN_ROLE).toString()
-                    : QString();
+        sameChannel
+            ? this->chatsList_->currentIndex().data(LOGIN_ROLE).toString()
+            : QString();
     const auto today = QDate::currentDate();
 
     this->chatsModel_->clear();
@@ -690,8 +694,8 @@ void TeamsSidebar::refreshChatters(bool force)
         switch (this->filter_)
         {
             case Filter::Mods:
-                include = hasBadge(msg, {u"moderator", u"broadcaster",
-                                         u"lead_moderator"});
+                include = hasBadge(
+                    msg, {u"moderator", u"broadcaster", u"lead_moderator"});
                 break;
             case Filter::VIPs:
                 include = hasBadge(msg, {u"vip"});
@@ -822,11 +826,11 @@ void TeamsSidebar::paintEvent(QPaintEvent * /*event*/)
             this->refreshChatters(true);
         });
         painter.setPen(QPen(active ? t.composerAccent : t.pillBorder, 1));
-        painter.setBrush(active ? t.ownBubble
+        painter.setBrush(active                  ? t.ownBubble
                          : hit == this->hovered_ ? t.sidebarSelected
                                                  : t.sidebarBackground);
-        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5),
-                                pillH / 2, pillH / 2);
+        painter.drawRoundedRect(rect.adjusted(0.5, 0.5, -0.5, -0.5), pillH / 2,
+                                pillH / 2);
         painter.setFont(pillFont);
         painter.setPen(active ? t.composerAccent : t.sidebarText);
         painter.drawText(rect, Qt::AlignCenter, label);
@@ -928,8 +932,7 @@ void TeamsSidebar::themeChangedEvent()
     const auto &teams = this->theme->teams;
     this->setVisible(teams.enabled);
 
-    const auto style =
-        uR"(
+    const auto style = uR"(
         QListView { background: transparent; border: none; outline: none; }
         QScrollBar:vertical { background: transparent; width: 6px; margin: 0; }
         QScrollBar::handle:vertical { background: %1; border-radius: 3px;
@@ -953,6 +956,22 @@ TeamsSearchButton::TeamsSearchButton(BaseWidget *parent)
     this->setCursor(Qt::IBeamCursor);
 }
 
+QSize TeamsSearchButton::sizeHint() const
+{
+    return {int(664 * this->scale()), this->height()};
+}
+
+QSize TeamsSearchButton::minimumSizeHint() const
+{
+    return {int(140 * this->scale()), this->height()};
+}
+
+void TeamsSearchButton::scaleChangedEvent(float scale)
+{
+    Button::scaleChangedEvent(scale);
+    this->updateGeometry();
+}
+
 void TeamsSearchButton::paintContent(QPainter &painter)
 {
     const auto &t = getTheme()->teams;
@@ -961,21 +980,23 @@ void TeamsSearchButton::paintContent(QPainter &painter)
     painter.setRenderHint(QPainter::TextAntialiasing);
 
     const qreal fieldH = 32 * s;
-    QRectF field(0.5, (this->height() - fieldH) / 2, this->width() - 1,
-                 fieldH);
+    QRectF field(0.5, (this->height() - fieldH) / 2, this->width() - 1, fieldH);
     painter.setPen(QPen(t.divider, 1));
     painter.setBrush(t.searchBackground);
     painter.drawRoundedRect(field, 4 * s, 4 * s);
 
-    paintIcon(painter, QRectF(field.left() + 10 * s, field.top(), 20 * s,
-                              field.height()),
-              icon::Search, t.metaText, 15 * s);
+    paintIcon(
+        painter,
+        QRectF(field.left() + 10 * s, field.top(), 20 * s, field.height()),
+        icon::Search, t.metaText, 15 * s);
 
     painter.setFont(uiFont(14 * s));
     painter.setPen(t.metaText);
-    painter.drawText(field.adjusted(40 * s, 0, -8 * s, 0),
-                     Qt::AlignVCenter | Qt::AlignLeft,
-                     u"Search or switch channel (Ctrl+K)"_s);
+    const auto textRect = field.adjusted(40 * s, 0, -8 * s, 0);
+    painter.drawText(textRect, Qt::AlignVCenter | Qt::AlignLeft,
+                     painter.fontMetrics().elidedText(
+                         u"Search or switch channel (Ctrl+K)"_s, Qt::ElideRight,
+                         int(textRect.width())));
 }
 
 TeamsAvatarButton::TeamsAvatarButton(BaseWidget *parent)

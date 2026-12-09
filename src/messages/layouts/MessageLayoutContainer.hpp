@@ -8,8 +8,8 @@
 #include "common/FlagsEnum.hpp"
 #include "messages/MessageFlag.hpp"
 
-#include <QPoint>
 #include <QMargins>
+#include <QPoint>
 #include <QRect>
 
 #include <memory>
@@ -394,6 +394,8 @@ private:
     QMargins margin_{8, 4, 8, 4};
     bool bubble_ = false;
     bool selfBubble_ = false;
+    /// True between beginBubble() and endBubbleHeader()
+    bool inBubbleHeader_ = false;
     /// Number of lines used by the bubble header (0 if no header)
     size_t headerLines_ = 0;
     QRectF bubbleRect_;

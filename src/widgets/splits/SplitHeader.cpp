@@ -514,9 +514,9 @@ QString SplitHeader::teamsTitle() const
     if (auto *container =
             dynamic_cast<SplitContainer *>(this->split_->parentWidget()))
     {
-        if (auto *tab = container->getTab();
-            tab != nullptr && tab->hasCustomTitle() &&
-            container->getSplits().size() == 1)
+        if (auto *tab = container->getTab(); tab != nullptr &&
+                                             tab->hasCustomTitle() &&
+                                             container->getSplits().size() == 1)
         {
             return tab->getCustomTitle();
         }
@@ -659,8 +659,8 @@ void SplitHeader::paintTeams(QPainter &painter)
     // chip text: live state, room modes go into its tooltip/menu
     bool live = false;
     QString count;
-    if (auto *tc = dynamic_cast<TwitchChannel *>(
-            this->split_->getChannel().get()))
+    if (auto *tc =
+            dynamic_cast<TwitchChannel *>(this->split_->getChannel().get()))
     {
         live = tc->isLive();
         int n = tc->chatterCount();
@@ -699,9 +699,11 @@ void SplitHeader::paintTeams(QPainter &painter)
     const qreal right = this->teamsSpacer_->geometry().right();
 
     // Narrow splits drop items in stages so nothing overlaps:
-    // 1: "Meet now" text, 2: Copilot + pop out, 3: chip, 4: meet + people
+    // 1: "Meet now" text, 2: Copilot + pop out, 3: chip, 4: meet + people,
+    // 5: add-split button, 6: "Chat" tab, 7: rename pencil, 8: search
+    // (both stay reachable through the split menu and Ctrl+F)
     auto rightWidth = [&](int stage) {
-        qreal w = 40 * s + (stage >= 2 ? 36 : 108) * s;
+        qreal w = 40 * s + (stage >= 8 ? 0 : stage >= 2 ? 36 : 108) * s;
         if (stage < 4)
         {
             w += 26 * s + 10 * s + 36 * s + countW;
@@ -710,11 +712,21 @@ void SplitHeader::paintTeams(QPainter &painter)
         return w + 16 * s;
     };
     auto leftNeed = [&](int stage) {
-        return titleX + 60 * s + (stage >= 3 ? 0 : 16 * s + chipW) + 4 * s +
-               42 * s + tabW + 16 * s + 28 * s;
+        // gap after the title, then the chip (if shown) and the pencil
+        qreal w = titleX + 60 * s + 16 * s + (stage >= 3 ? 0 : chipW + 4 * s) +
+                  (stage >= 7 ? 0 : 42 * s);
+        if (stage < 6)
+        {
+            w += tabW + 16 * s;
+        }
+        if (stage < 5)
+        {
+            w += 28 * s;
+        }
+        return w;
     };
     int stage = 0;
-    while (stage < 4 && right - rightWidth(stage) < leftNeed(stage))
+    while (stage < 8 && right - rightWidth(stage) < leftNeed(stage))
     {
         stage++;
     }
@@ -722,6 +734,10 @@ void SplitHeader::paintTeams(QPainter &painter)
     const bool showExtraIcons = stage < 2;
     const bool showChip = stage < 3;
     const bool showMeet = stage < 4;
+    const bool showAddTab = stage < 5;
+    const bool showChatTab = stage < 6;
+    const bool showRename = stage < 7;
+    const bool showSearch = stage < 8;
 
     // ---------- right side (laid out right to left) ----------
     qreal x = right - 8 * s;
@@ -733,8 +749,11 @@ void SplitHeader::paintTeams(QPainter &painter)
         x -= 36 * s;
         iconButton(x, icon::PanelRight, TeamsHit::SplitView, 18);
     }
-    x -= 36 * s;
-    iconButton(x, icon::Search, TeamsHit::Search, 18);
+    if (showSearch)
+    {
+        x -= 36 * s;
+        iconButton(x, icon::Search, TeamsHit::Search, 18);
+    }
     if (showExtraIcons)
     {
         x -= 36 * s;
@@ -818,15 +837,15 @@ void SplitHeader::paintTeams(QPainter &painter)
         if (live)
         {
             painter.setBrush(QColor(0xc4, 0x31, 0x4b));
-            painter.drawEllipse(QPointF(chip.left() + 12 * s, chip.center().y()),
-                                4 * s, 4 * s);
+            painter.drawEllipse(
+                QPointF(chip.left() + 12 * s, chip.center().y()), 4 * s, 4 * s);
         }
         else
         {
-            paintIcon(painter,
-                      QRectF(chip.left() + 3 * s, chip.top(), 20 * s,
-                             chip.height()),
-                      icon::People, iconColor, 13 * s);
+            paintIcon(
+                painter,
+                QRectF(chip.left() + 3 * s, chip.top(), 20 * s, chip.height()),
+                icon::People, iconColor, 13 * s);
         }
         painter.setFont(chipFont);
         painter.setPen(iconColor);
@@ -836,6 +855,7 @@ void SplitHeader::paintTeams(QPainter &painter)
     }
 
     // rename pencil
+    if (showRename)
     {
         QRectF r(cx, mid - 14 * s, 28 * s, 28 * s);
         hoverBg(r, TeamsHit::Rename);
@@ -847,6 +867,7 @@ void SplitHeader::paintTeams(QPainter &painter)
     }
 
     // "Chat" tab
+    if (showChatTab)
     {
         painter.setFont(tabFont);
         painter.setPen(t.sidebarText);
@@ -862,6 +883,7 @@ void SplitHeader::paintTeams(QPainter &painter)
     }
 
     // add tab (plus in a rounded square)
+    if (showAddTab)
     {
         QRectF r(cx, mid - 14 * s, 28 * s, 28 * s);
         hoverBg(r, TeamsHit::AddTab);

@@ -855,8 +855,8 @@ void TextElement::addToContainer(MessageLayoutContainer &container,
                 }
 
                 auto *e = new TextLayoutElement(
-                    *this, text, QSizeF(width, metrics.height()), color,
-                    style, this->color_.type(), container.getScale(),
+                    *this, text, QSizeF(width, metrics.height()), color, style,
+                    this->color_.type(), container.getScale(),
                     container.getImageScale() / container.getScale());
                 e->setTrailingSpace(hasTrailingSpace);
                 e->setText(text);
@@ -899,8 +899,7 @@ void TextElement::addToContainer(MessageLayoutContainer &container,
             // we have to fall back to using horizontalAdvance which has some
             // corner cases when processing whole words (see #5944).
 #ifdef CHATTERINO_WITH_PRIVATE_QT_API
-            auto font =
-                app->getFonts()->getFont(style, container.getScale());
+            auto font = app->getFonts()->getFont(style, container.getScale());
 
             // This code is similar to the one from QTextEngine::elidedText in
             // the mode Qt::ElideRight (because that's essentially what we're
@@ -1440,23 +1439,6 @@ TimestampElement::TimestampElement(QTime time,
     assert(this->element_ != nullptr);
 }
 
-namespace {
-
-/// Teams bubbles show 24h times unless the user picked a format.
-/// Only called at layout time (GUI thread); messages may be built elsewhere.
-QString effectiveTimestampFormat(bool teamsBubbles)
-{
-    auto format = getSettings()->timestampFormat.getValue();
-    if (teamsBubbles &&
-        format == getSettings()->timestampFormat.getDefaultValue())
-    {
-        return QStringLiteral("HH:mm");
-    }
-    return format;
-}
-
-}  // namespace
-
 TimestampElement::TimestampElement(TimestampElement::CloneConstructorTag,
                                    QTime time, const MessageElementFlags flags)
     : MessageElement(flags)
@@ -1472,12 +1454,27 @@ void TimestampElement::addToContainer(MessageLayoutContainer &container,
     if (this->matchesFlags(ctx.flags))
     {
         this->setTooltip(this->getTooltip());
-        auto format =
-            effectiveTimestampFormat(ctx.messageColors.teamsBubbles);
-        if (format != this->format_)
+        if (getSettings()->timestampFormat != this->format_)
         {
-            this->format_ = std::move(format);
-            this->element_.reset(this->formatTime(this->time_, this->format_));
+            this->format_ = getSettings()->timestampFormat.getValue();
+            this->element_.reset(this->formatTime(this->time_));
+            this->teamsElement_.reset();
+        }
+
+        // Teams bubbles show 24h times unless the user picked a format.
+        // Views of one message can disagree (overlays have no bubbles), so
+        // the 24h text is a separate element: replacing the shared one would
+        // free elements another view's layout still points to.
+        if (ctx.messageColors.teamsBubbles &&
+            this->format_ == getSettings()->timestampFormat.getDefaultValue())
+        {
+            if (!this->teamsElement_)
+            {
+                this->teamsElement_.reset(
+                    this->formatTime(this->time_, QStringLiteral("HH:mm")));
+            }
+            this->teamsElement_->addToContainer(container, ctx);
+            return;
         }
 
         this->element_->addToContainer(container, ctx);
@@ -1507,6 +1504,10 @@ MessageElement *TimestampElement::setLink(const Link &link)
 {
     MessageElement::setLink(link);
     this->element_->setLink(link);
+    if (this->teamsElement_)
+    {
+        this->teamsElement_->setLink(link);
+    }
     return this;
 }
 

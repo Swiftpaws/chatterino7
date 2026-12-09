@@ -22,10 +22,10 @@
 #include "singletons/Theme.hpp"
 #include "singletons/WindowManager.hpp"
 #include "util/Helpers.hpp"
-#include "util/TeamsAvatar.hpp"
 #include "util/LayoutCreator.hpp"
 #include "util/MultiChannel.hpp"
 #include "util/PostToThread.hpp"
+#include "util/TeamsAvatar.hpp"
 #include "widgets/buttons/LabelButton.hpp"
 #include "widgets/buttons/SvgButton.hpp"
 #include "widgets/dialogs/EmotePopup.hpp"
@@ -327,6 +327,9 @@ void SplitInput::initLayout()
     auto inputWrapper =
         layout.emplace<QWidget>().assign(&this->ui_.inputWrapper);
     inputWrapper->setContentsMargins(1, 1, 1, 1);
+    // the Teams composer card is painted from these geometries
+    inputWrapper->installEventFilter(this);
+    this->ui_.replyWrapper->installEventFilter(this);
     this->applyOuterMargin();
 
     // hbox for input, right box
@@ -949,6 +952,15 @@ void SplitInput::addShortcuts()
 
 bool SplitInput::eventFilter(QObject *obj, QEvent *event)
 {
+    if ((event->type() == QEvent::Move || event->type() == QEvent::Resize ||
+         event->type() == QEvent::Show || event->type() == QEvent::Hide) &&
+        obj != this && this->theme->teams.enabled &&
+        (obj == this->ui_.inputWrapper || obj == this->ui_.replyWrapper))
+    {
+        // the card spans more than the child, so repaint all of it
+        this->update();
+    }
+
     if (event->type() == QEvent::ShortcutOverride ||
         event->type() == QEvent::Shortcut)
     {
@@ -1537,9 +1549,8 @@ void SplitInput::paintEvent(QPaintEvent * /*event*/)
         painter.setClipPath(clip);
         painter.fillRect(QRectF(card.left(), card.bottom() - 2 * scale,
                                 card.width(), 2 * scale),
-                         this->ui_.textEdit->hasFocus()
-                             ? teams.composerAccent
-                             : teams.composerBorder);
+                         this->ui_.textEdit->hasFocus() ? teams.composerAccent
+                                                        : teams.composerBorder);
         painter.setClipping(false);
 
         // icon row: format, emoji, rewrite, loop, attach | send
@@ -1559,18 +1570,19 @@ void SplitInput::paintEvent(QPaintEvent * /*event*/)
             };
             const QColor iconColor = teams.sidebarText;
             const int stage = this->teamsComposerStage();
-            iconAt(icon::Send, 18,
-                   [this] {
-                       std::vector<QString> arguments;
-                       this->handleSendMessage(arguments);
-                   },
-                   iconColor);
+            iconAt(
+                icon::Send, 18,
+                [this] {
+                    std::vector<QString> arguments;
+                    this->handleSendMessage(arguments);
+                },
+                iconColor);
             if (stage < 2)
             {
                 x -= 4 * scale;
-                painter.fillRect(QRectF(x + 2 * scale, cy - 10 * scale, 1,
-                                        20 * scale),
-                                 teams.divider);
+                painter.fillRect(
+                    QRectF(x + 2 * scale, cy - 10 * scale, 1, 20 * scale),
+                    teams.divider);
                 x -= 6 * scale;
                 if (stage == 0)
                 {
@@ -1578,11 +1590,12 @@ void SplitInput::paintEvent(QPaintEvent * /*event*/)
                     iconAt(icon::Loop, 17, [] {}, iconColor);
                     iconAt(icon::Edit, 16, [] {}, iconColor);
                 }
-                iconAt(icon::Emoji, 17,
-                       [this] {
-                           this->openEmotePopup();
-                       },
-                       iconColor);
+                iconAt(
+                    icon::Emoji, 17,
+                    [this] {
+                        this->openEmotePopup();
+                    },
+                    iconColor);
                 if (stage == 0)
                 {
                     iconAt(icon::Format, 17, [] {}, iconColor);
@@ -1815,14 +1828,12 @@ void SplitInput::applyOuterMargin()
             std::max(0.0, (this->width() / scale - 900.0) / 2.0);
         const int side = stage == 2 ? 8 : 24;
         const int left = extra > 0 ? int(56 + std::min(extra, 72.0)) : side;
-        const int right =
-            extra > 0 ? int(28 + std::min(extra, 100.0)) : side;
+        const int right = extra > 0 ? int(28 + std::min(extra, 100.0)) : side;
         // room for the icon row: 34 per icon, plus the divider and padding
         const int icons = stage == 0 ? 6 : stage == 1 ? 2 : 1;
         const int iconRow = 8 + 34 * icons + (icons > 1 ? 10 : 0) + 10;
         this->ui_.vbox->setContentsMargins(int(left * scale), int(8 * scale),
-                                           int(right * scale),
-                                           int(16 * scale));
+                                           int(right * scale), int(16 * scale));
         if (this->ui_.inputWrapper != nullptr)
         {
             this->ui_.inputWrapper->setContentsMargins(

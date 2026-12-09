@@ -33,10 +33,10 @@ constexpr QMargins MARGIN{8, 4, 8, 4};
 // Teams-style bubble geometry (unscaled pixels)
 constexpr int BUBBLE_AVATAR_X = 12;
 constexpr int BUBBLE_AVATAR_SIZE = 32;
-constexpr int BUBBLE_LEFT = 56;          // x of the bubble's left edge
-constexpr int BUBBLE_RIGHT_GAP = 48;     // free space right of other bubbles
+constexpr int BUBBLE_LEFT = 56;           // x of the bubble's left edge
+constexpr int BUBBLE_RIGHT_GAP = 48;      // free space right of other bubbles
 constexpr int BUBBLE_SELF_LEFT_GAP = 96;  // free space left of own bubbles
-constexpr int BUBBLE_SELF_RIGHT = 28;    // own bubble distance from the edge
+constexpr int BUBBLE_SELF_RIGHT = 28;     // own bubble distance from the edge
 constexpr int BUBBLE_PAD_X = 14;
 constexpr int BUBBLE_PAD_Y = 8;
 constexpr int BUBBLE_HEADER_GAP = 3;
@@ -91,6 +91,7 @@ void MessageLayoutContainer::beginLayout(qreal width, float scale,
     this->margin_ = MARGIN;
     this->bubble_ = false;
     this->selfBubble_ = false;
+    this->inBubbleHeader_ = false;
     this->headerLines_ = 0;
     this->bubbleRect_ = {};
     this->avatarRect_ = {};
@@ -100,6 +101,7 @@ void MessageLayoutContainer::beginBubble(bool self)
 {
     this->bubble_ = true;
     this->selfBubble_ = self;
+    this->inBubbleHeader_ = true;
 
     // Teams keeps the conversation in a centered column on wide windows
     const qreal unscaledWidth = this->width_ / this->scale_;
@@ -108,18 +110,22 @@ void MessageLayoutContainer::beginBubble(bool self)
     const int rightInset = int(std::min(extra, 100.0));
     this->avatarX_ = BUBBLE_AVATAR_X + leftInset;
 
+    // narrow splits give the free space next to bubbles back to the text
+    const qreal narrow = std::clamp((unscaledWidth - 220.0) / 180.0, 0.0, 1.0);
+    const int rightGap = int(BUBBLE_RIGHT_GAP * narrow);
+    const int selfLeftGap = 16 + int((BUBBLE_SELF_LEFT_GAP - 16) * narrow);
+
     if (self)
     {
         this->margin_ = QMargins(
-            BUBBLE_SELF_LEFT_GAP + leftInset + BUBBLE_PAD_X, BUBBLE_TOP,
+            selfLeftGap + leftInset + BUBBLE_PAD_X, BUBBLE_TOP,
             BUBBLE_SELF_RIGHT + rightInset + BUBBLE_PAD_X, BUBBLE_BOTTOM);
     }
     else
     {
         this->margin_ = QMargins(
             BUBBLE_LEFT + leftInset + BUBBLE_PAD_X, BUBBLE_TOP,
-            BUBBLE_RIGHT_GAP + int(rightInset * 1.75) + BUBBLE_PAD_X,
-            BUBBLE_BOTTOM);
+            rightGap + int(rightInset * 1.75) + BUBBLE_PAD_X, BUBBLE_BOTTOM);
     }
 }
 
@@ -133,6 +139,7 @@ void MessageLayoutContainer::endBubbleHeader()
     {
         this->breakLine();
     }
+    this->inBubbleHeader_ = false;
     this->headerLines_ = this->line_;
 }
 
@@ -203,8 +210,9 @@ void MessageLayoutContainer::finishBubble()
     qreal dx = 0;
     if (this->selfBubble_)
     {
-        // right-align the bubble
-        dx = (this->width_ - this->margin_.right() * s) - right;
+        // right-align the bubble, but never push it past the left edge when
+        // an element overflows the line
+        dx = std::max(0.0, (this->width_ - this->margin_.right() * s) - right);
     }
 
     for (size_t i = bodyStart; i < this->elements_.size(); i++)
@@ -221,10 +229,11 @@ void MessageLayoutContainer::finishBubble()
     if (this->headerLines_ > 0 && this->lines_.size() > this->headerLines_)
     {
         auto &first = this->lines_[this->headerLines_];
-        const qreal top = this->lines_[this->headerLines_ - 1].rect.bottom();
+        const qreal headerBottom =
+            this->lines_[this->headerLines_ - 1].rect.bottom();
         // selection highlights still start at the text, not in the padding
-        first.selectionInset = std::max(0.0, first.rect.top() - top);
-        first.rect.setTop(top);
+        first.selectionInset = std::max(0.0, first.rect.top() - headerBottom);
+        first.rect.setTop(headerBottom);
     }
 
     this->bubbleRect_ = QRectF(QPointF(left + dx - padX, top + dy - padY),
@@ -235,8 +244,11 @@ void MessageLayoutContainer::finishBubble()
     qreal timeGap = 0;
     for (size_t i = 0; i < bodyStart; i++)
     {
+        // a 12h timestamp is two words - only gap before its first one
         if (i > 0 && timeGap == 0 &&
-            this->elements_[i]->getFlags().has(MessageElementFlag::Timestamp))
+            this->elements_[i]->getFlags().has(MessageElementFlag::Timestamp) &&
+            !this->elements_[i - 1]->getFlags().has(
+                MessageElementFlag::Timestamp))
         {
             timeGap = 10 * s;
         }
@@ -270,11 +282,11 @@ void MessageLayoutContainer::finishBubble()
         this->avatarRect_ = QRectF(this->avatarX_ * s, avatarTop, size, size);
     }
 
-    this->height_ = std::max(this->bubbleRect_.bottom(),
-                             this->avatarRect_.isNull()
-                                 ? 0.0
-                                 : this->avatarRect_.bottom()) +
-                    BUBBLE_BOTTOM * s;
+    this->height_ =
+        std::max(this->bubbleRect_.bottom(), this->avatarRect_.isNull()
+                                                 ? 0.0
+                                                 : this->avatarRect_.bottom()) +
+        BUBBLE_BOTTOM * s;
 }
 
 void MessageLayoutContainer::endLayout()
@@ -365,13 +377,22 @@ void MessageLayoutContainer::breakLine()
 {
     if (this->lineContainsRTL_ || this->isRTL())
     {
-        for (size_t i = 0; i < this->elements_.size(); i++)
+        if (this->bubble_ && !this->inBubbleHeader_)
         {
-            if (this->elements_[i]->getFlags().has(
-                    MessageElementFlag::Username))
+            // bubble body lines hold only message text (own bubbles have no
+            // username at all)
+            this->reorderRTL(this->lineStart_);
+        }
+        else
+        {
+            for (size_t i = 0; i < this->elements_.size(); i++)
             {
-                this->reorderRTL(i + 1);
-                break;
+                if (this->elements_[i]->getFlags().has(
+                        MessageElementFlag::Username))
+                {
+                    this->reorderRTL(i + 1);
+                    break;
+                }
             }
         }
         this->lineContainsRTL_ = false;
@@ -407,7 +428,8 @@ void MessageLayoutContainer::breakLine()
         }
 
         element->setPosition(QPointF{
-            element->getRect().x() + xOffset + (this->margin_.left() * this->scale_),
+            element->getRect().x() + xOffset +
+                (this->margin_.left() * this->scale_),
             element->getRect().y() + this->lineHeight_ + yExtra,
         });
     }
@@ -433,7 +455,8 @@ void MessageLayoutContainer::breakLine()
     this->lineStart_ = this->elements_.size();
     //    this->currentX = (int)(this->scale * 8);
 
-    if (this->canCollapse() &&
+    // the bubble header never counts against the collapse limit
+    if (this->canCollapse() && !this->inBubbleHeader_ &&
         static_cast<int>(this->bodyLine() + 1) >= maxUncollapsedLines())
     {
         this->canAddMessages_ = false;
@@ -442,7 +465,8 @@ void MessageLayoutContainer::breakLine()
 
     this->currentX_ = 0;
     this->currentY_ += this->lineHeight_;
-    this->height_ = this->currentY_ + int(this->margin_.bottom() * this->scale_);
+    this->height_ =
+        this->currentY_ + int(this->margin_.bottom() * this->scale_);
     this->lineHeight_ = 0;
     this->line_++;
 }
@@ -794,7 +818,8 @@ qreal MessageLayoutContainer::remainingWidth() const
 {
     return (this->width_ - int(this->margin_.left() * this->scale_) -
             int(this->margin_.right() * this->scale_) -
-            (static_cast<int>(this->bodyLine() + 1) == maxUncollapsedLines()
+            (!this->inBubbleHeader_ && static_cast<int>(this->bodyLine() + 1) ==
+                                           maxUncollapsedLines()
                  ? this->dotdotdotWidth_
                  : 0)) -
            this->currentX_;

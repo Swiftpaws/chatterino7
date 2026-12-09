@@ -266,8 +266,7 @@ void MessageLayout::actuallyLayout(const MessageLayoutContext &ctx)
             for (const auto &element : this->message_->elements)
             {
                 const auto &f = element->getFlags();
-                if (!isHeader(f) || !f.hasAny(groups[g]) ||
-                    shouldSkip(element))
+                if (!isHeader(f) || !f.hasAny(groups[g]) || shouldSkip(element))
                 {
                     continue;
                 }
@@ -458,6 +457,8 @@ std::optional<bool> MessageLayout::bubbleMode(
             MessageFlag::Untimeout,
             MessageFlag::Centered,
             MessageFlag::Subscription,
+            // reward redemptions carry their own header line and timestamp
+            MessageFlag::RedeemedChannelPointReward,
             MessageFlag::ModerationAction,
             MessageFlag::AutoMod,
             MessageFlag::AutoModOffendingMessageHeader,
@@ -493,8 +494,6 @@ std::optional<bool> MessageLayout::bubbleMode(
            self.compare(msg.loginName, Qt::CaseInsensitive) == 0;
 }
 
-
-
 void MessageLayout::updateBuffer(QPixmap *buffer,
                                  const MessagePaintContext &ctx)
 {
@@ -517,18 +516,24 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
         return ctx.messageColors.regularBg;
     }();
 
+    // the color a highlight blends in; bubbles are tinted with it instead
+    std::optional<QColor> bubbleTint;
+    auto blendIn = [&](const QColor &overlay) {
+        bubbleTint = overlay;
+        return blendColors(backgroundColor, overlay);
+    };
+
     if (this->message_->flags.has(MessageFlag::FirstMessage) &&
         ctx.preferences.enableFirstMessageHighlight)
     {
-        backgroundColor = blendColors(
-            backgroundColor,
-            *ctx.colorProvider.color(ColorType::FirstMessageHighlight));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::FirstMessageHighlight));
     }
     else if (this->message_->flags.has(MessageFlag::WatchStreak) &&
              ctx.preferences.enableWatchStreakHighlight)
     {
-        backgroundColor = blendColors(
-            backgroundColor, *ctx.colorProvider.color(ColorType::WatchStreak));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::WatchStreak));
     }
     else if ((this->message_->flags.has(MessageFlag::Highlighted) ||
               this->message_->flags.has(MessageFlag::HighlightedWhisper)) &&
@@ -538,15 +543,13 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
         if (this->message_->highlightColor)
         {
             // Blend highlight color with usual background color
-            backgroundColor =
-                blendColors(backgroundColor, *this->message_->highlightColor);
+            backgroundColor = blendIn(*this->message_->highlightColor);
         }
     }
     else if (this->message_->flags.has(MessageFlag::Announcement) &&
              ctx.preferences.enableAnnouncementHighlight)
     {
-        backgroundColor = blendColors(
-            backgroundColor,
+        backgroundColor = blendIn(
             *ctx.colorProvider.color(colorTypeFromHelixAnnouncementColor(
                 this->message_->announcementColor,
                 ctx.preferences.enableColoredAnnouncementHighlight)));
@@ -555,8 +558,8 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
              ctx.preferences.enableSubHighlight)
     {
         // Blend highlight color with usual background color
-        backgroundColor = blendColors(
-            backgroundColor, *ctx.colorProvider.color(ColorType::Subscription));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::Subscription));
     }
     else if ((this->message_->flags.has(MessageFlag::RedeemedHighlight) ||
               this->message_->flags.has(
@@ -565,8 +568,7 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
     {
         // Blend highlight color with usual background color
         backgroundColor =
-            blendColors(backgroundColor,
-                        *ctx.colorProvider.color(ColorType::RedeemedHighlight));
+            blendIn(*ctx.colorProvider.color(ColorType::RedeemedHighlight));
     }
     else if (this->message_->flags.has(MessageFlag::AutoMod) ||
              this->message_->flags.has(MessageFlag::LowTrustUsers))
@@ -576,24 +578,25 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
              this->message_->flags.has(
                  MessageFlag::AutoModOffendingMessageHeader)))
         {
-            backgroundColor = blendColors(
-                backgroundColor,
-                *ctx.colorProvider.color(ColorType::AutomodHighlight));
+            backgroundColor =
+                blendIn(*ctx.colorProvider.color(ColorType::AutomodHighlight));
         }
         else
         {
             backgroundColor = QColor("#404040");
+            bubbleTint = QColor(0x40, 0x40, 0x40, 0x50);
         }
     }
     else if (this->message_->flags.has(MessageFlag::Debug))
     {
         backgroundColor = QColor("#4A273D");
+        bubbleTint = QColor(0x4a, 0x27, 0x3d, 0x50);
     }
     else if (this->message_->flags.has(MessageFlag::UncategorizedNotification))
     {
         // TODO: Give this a better/its own color :-)
-        backgroundColor = blendColors(
-            backgroundColor, *ctx.colorProvider.color(ColorType::Subscription));
+        backgroundColor =
+            blendIn(*ctx.colorProvider.color(ColorType::Subscription));
     }
 
     if (this->container_.isBubble())
@@ -603,13 +606,10 @@ void MessageLayout::updateBuffer(QPixmap *buffer,
 
         QColor bubbleColor =
             this->container_.isSelfBubble() ? teams.ownBubble : teams.bubble;
-        if (backgroundColor != ctx.messageColors.regularBg &&
-            backgroundColor != ctx.messageColors.alternateBg &&
-            this->message_->highlightColor)
+        if (bubbleTint)
         {
             // highlighted: tint the bubble instead of the whole row
-            bubbleColor =
-                blendColors(bubbleColor, *this->message_->highlightColor);
+            bubbleColor = blendColors(bubbleColor, *bubbleTint);
         }
 
         painter.save();
