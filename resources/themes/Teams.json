@@ -1,0 +1,153 @@
+{
+  "$schema": "../../docs/ChatterinoTheme.schema.json",
+  "metadata": {
+    "iconTheme": "dark"
+  },
+  "colors": {
+    "accent": "#5b5fc7",
+    "messages": {
+      "backgrounds": {
+        "alternate": "#ffffff",
+        "regular": "#ffffff"
+      },
+      "disabled": "#99ffffff",
+      "highlightAnimationEnd": "#005b5fc7",
+      "highlightAnimationStart": "#405b5fc7",
+      "selection": "#405b5fc7",
+      "textColors": {
+        "caret": "#242424",
+        "chatPlaceholder": "#616161",
+        "link": "#4f52b2",
+        "regular": "#242424",
+        "system": "#616161"
+      }
+    },
+    "overlayMessages": {
+      "backgrounds": {
+        "alternate": "#32000000",
+        "regular": "transparent"
+      },
+      "disabled": "#64000000",
+      "selection": "#40ffffff",
+      "textColors": {
+        "caret": "#ffffff",
+        "chatPlaceholder": "#5d5555",
+        "link": "#4286f4",
+        "regular": "#ffffff",
+        "system": "#8c7f7f"
+      },
+      "background": "#333"
+    },
+    "scrollbars": {
+      "background": "#00000000",
+      "thumb": "#c7c7c7",
+      "thumbSelected": "#a6a6a6"
+    },
+    "splits": {
+      "background": "#ffffff",
+      "dropPreview": "#305b5fc7",
+      "dropPreviewBorder": "#5b5fc7",
+      "dropTargetRect": "#00ffffff",
+      "dropTargetRectBorder": "#005b5fc7",
+      "header": {
+        "background": "#ffffff",
+        "border": "#e0e0e0",
+        "focusedBackground": "#ffffff",
+        "focusedBorder": "#e0e0e0",
+        "focusedText": "#242424",
+        "text": "#242424"
+      },
+      "input": {
+        "background": "#ffffff",
+        "backgroundPulse": "#e8ebfa",
+        "searchFailText": "#c50f1f",
+        "searchHighlightBackground": "#505b5fc7",
+        "text": "#242424"
+      },
+      "messageSeperator": "#e0e0e0",
+      "resizeHandle": "#5b5fc7",
+      "resizeHandleBackground": "#505b5fc7"
+    },
+    "tabs": {
+      "liveIndicator": "#c50f1f",
+      "rerunIndicator": "#c19c00",
+      "dividerLine": "#e0e0e0",
+      "highlighted": {
+        "backgrounds": {
+          "hover": "#f5f5f5",
+          "regular": "#ebebeb",
+          "unfocused": "#ebebeb"
+        },
+        "line": {
+          "hover": "#c50f1f",
+          "regular": "#c50f1f",
+          "unfocused": "#c50f1f"
+        },
+        "text": "#242424"
+      },
+      "newMessage": {
+        "backgrounds": {
+          "hover": "#f5f5f5",
+          "regular": "#ebebeb",
+          "unfocused": "#ebebeb"
+        },
+        "line": {
+          "hover": "#ebebeb",
+          "regular": "#ebebeb",
+          "unfocused": "#ebebeb"
+        },
+        "text": "#242424"
+      },
+      "regular": {
+        "backgrounds": {
+          "hover": "#f5f5f5",
+          "regular": "#ebebeb",
+          "unfocused": "#ebebeb"
+        },
+        "line": {
+          "hover": "#ebebeb",
+          "regular": "#ebebeb",
+          "unfocused": "#ebebeb"
+        },
+        "text": "#616161"
+      },
+      "selected": {
+        "backgrounds": {
+          "hover": "#ebebeb",
+          "regular": "#ebebeb",
+          "unfocused": "#ebebeb"
+        },
+        "line": {
+          "hover": "#5b5fc7",
+          "regular": "#5b5fc7",
+          "unfocused": "#5b5fc7"
+        },
+        "text": "#242424"
+      }
+    },
+    "window": {
+      "background": "#e8e4ea",
+      "text": "#242424"
+    },
+    "teams": {
+      "titlebarBackground": "#e8e4ea",
+      "titlebarBorder": "#dad7dc",
+      "searchBackground": "#fafafa",
+      "sidebarBackground": "#f4f2f5",
+      "sidebarSelected": "#ffffff",
+      "sidebarHover": "#fafafa",
+      "sidebarText": "#242424",
+      "pillBorder": "#d1d1d1",
+      "divider": "#e0e0e0",
+      "headerBackground": "#ffffff",
+      "chatBackground": "#ffffff",
+      "bubble": "#f5f5f5",
+      "ownBubble": "#e8ebfa",
+      "metaText": "#616161",
+      "composerBackground": "#ffffff",
+      "composerBorder": "#e0e0e0",
+      "composerAccent": "#5b5fc7",
+      "presence": "#6bb700"
+    }
+  }
+}

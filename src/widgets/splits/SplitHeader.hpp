@@ -78,6 +78,42 @@ private:
     // ui
     DrawnButton *dropdownButton_{};
     Label *titleLabel_{};
+    /// Takes the title's place in the layout while the Teams look is active
+    /// (the title is then painted in paintEvent)
+    QWidget *teamsSpacer_{};
+
+    /// Applies or removes the Teams look (title painting, height)
+    void updateTeamsMode();
+
+    enum class TeamsHit : uint8_t {
+        None,
+        Title,
+        Rename,
+        Chip,
+        ChatTab,
+        AddTab,
+        MeetNow,
+        MeetMenu,
+        People,
+        Copilot,
+        Search,
+        SplitView,
+        More,
+    };
+    /// Clickable areas of the painted Teams header (filled in paintEvent)
+    std::vector<std::pair<QRectF, TeamsHit>> teamsHits_;
+    TeamsHit teamsHover_ = TeamsHit::None;
+    QString teamsRoomModes_;
+    /// whether Teams mode hid the classic buttons (restore on switching back)
+    bool teamsModeActive_ = false;
+    bool addButtonWanted_ = false;
+
+    TeamsHit teamsHitAt(QPointF pos) const;
+    void teamsActivate(TeamsHit hit, QPoint pos);
+    /// The name shown in the Teams header (custom tab title or channel)
+    QString teamsTitle() const;
+    void renameChat();
+    void paintTeams(QPainter &painter);
 
     LabelButton *modeButton_{};
     QAction *modeActionSetEmote{};

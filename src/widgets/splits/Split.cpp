@@ -721,6 +721,13 @@ PinnedMessageWidget *Split::getPinnedBanner() const
     return this->pinnedBanner_;
 }
 
+void Split::themeChangedEvent()
+{
+    BaseWidget::themeChangedEvent();
+    // the Teams theme uses its own placeholder
+    this->updateInputPlaceholder();
+}
+
 void Split::updateInputPlaceholder()
 {
     auto channel = this->getChannel();
@@ -765,6 +772,10 @@ void Split::updateInputPlaceholder()
     if (user->isAnon())
     {
         placeholderText = "Log in to send messages...";
+    }
+    else if (getTheme()->teams.enabled)
+    {
+        placeholderText = "Type a message";
     }
     else
     {

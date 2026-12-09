@@ -540,7 +540,10 @@ void BaseWindow::themeChangedEvent()
             QPalette palette_title;
             palette_title.setColor(
                 QPalette::WindowText,
-                this->theme->isLightTheme() ? "#333" : "#ccc");
+                this->theme->teams.enabled && this->teamsTitlebar_
+                    ? QColor(Qt::transparent)
+                : this->theme->isLightTheme() ? QColor("#333")
+                                              : QColor("#ccc"));
             this->ui_.titleLabel->setPalette(palette_title);
         }
 
@@ -703,6 +706,50 @@ void BaseWindow::appendTitlebarButton(Button *button)
 {
     this->ui_.buttons.push_back(button);
     this->ui_.titlebarBox->insertWidget(1, button);
+}
+
+void BaseWindow::insertTitlebarButton(Button *button, int index)
+{
+    if (this->ui_.titlebarBox == nullptr)
+    {
+        return;
+    }
+    this->ui_.buttons.push_back(button);
+    this->ui_.titlebarBox->insertWidget(index, button);
+}
+
+QWidget *BaseWindow::insertTitlebarStretch(int index)
+{
+    if (this->ui_.titlebarBox == nullptr)
+    {
+        return nullptr;
+    }
+    auto *spacer = new QWidget;
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    spacer->setAttribute(Qt::WA_TransparentForMouseEvents);
+    this->ui_.titlebarBox->insertWidget(index, spacer, 1);
+    return spacer;
+}
+
+void BaseWindow::setTeamsTitlebar(bool enabled)
+{
+    this->teamsTitlebar_ = enabled;
+    this->BaseWindow::themeChangedEvent();
+}
+
+int BaseWindow::titlebarTitleIndex() const
+{
+    if (this->ui_.titlebarBox == nullptr || this->ui_.titleLabel == nullptr)
+    {
+        return -1;
+    }
+    return this->ui_.titlebarBox->indexOf(this->ui_.titleLabel);
+}
+
+int BaseWindow::titlebarCount() const
+{
+    return this->ui_.titlebarBox != nullptr ? this->ui_.titlebarBox->count()
+                                            : 0;
 }
 
 LabelButton *BaseWindow::addTitleBarLabel(std::function<void()> onClicked)

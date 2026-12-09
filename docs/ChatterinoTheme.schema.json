@@ -266,6 +266,41 @@
       "additionalProperties": false,
       "properties": {
         "accent": { "$ref": "#/definitions/qt-color" },
+        "teams": {
+          "type": "object",
+          "description": "Optional. When present, the window uses the Teams-style shell, chat bubbles and initials avatars.",
+          "additionalProperties": false,
+          "properties": {
+            "titlebarBackground": { "$ref": "#/definitions/qt-color" },
+            "titlebarBorder": { "$ref": "#/definitions/qt-color" },
+            "searchBackground": { "$ref": "#/definitions/qt-color" },
+            "sidebarBackground": { "$ref": "#/definitions/qt-color" },
+            "sidebarSelected": { "$ref": "#/definitions/qt-color" },
+            "sidebarHover": { "$ref": "#/definitions/qt-color" },
+            "sidebarText": { "$ref": "#/definitions/qt-color" },
+            "pillBorder": { "$ref": "#/definitions/qt-color" },
+            "divider": { "$ref": "#/definitions/qt-color" },
+            "headerBackground": { "$ref": "#/definitions/qt-color" },
+            "chatBackground": { "$ref": "#/definitions/qt-color" },
+            "bubble": { "$ref": "#/definitions/qt-color" },
+            "ownBubble": { "$ref": "#/definitions/qt-color" },
+            "metaText": { "$ref": "#/definitions/qt-color" },
+            "composerBackground": { "$ref": "#/definitions/qt-color" },
+            "composerBorder": { "$ref": "#/definitions/qt-color" },
+            "composerAccent": { "$ref": "#/definitions/qt-color" },
+            "presence": { "$ref": "#/definitions/qt-color" },
+            "avatarPalette": {
+              "type": "array",
+              "description": "Pairs of [background, foreground] colors for initials avatars.",
+              "items": {
+                "type": "array",
+                "items": { "$ref": "#/definitions/qt-color" },
+                "minItems": 2,
+                "maxItems": 2
+              }
+            }
+          }
+        },
         "messages": {
           "type": "object",
           "additionalProperties": false,

@@ -28,6 +28,8 @@
 #include "widgets/buttons/TitlebarButton.hpp"
 #include "widgets/dialogs/SettingsDialog.hpp"
 #include "widgets/dialogs/switcher/QuickSwitcherPopup.hpp"
+#include "util/TeamsAvatar.hpp"
+#include "widgets/TeamsSidebar.hpp"
 #include "widgets/dialogs/UpdateDialog.hpp"
 #include "widgets/dialogs/WelcomeDialog.hpp"
 #include "widgets/helper/NotebookTab.hpp"
@@ -46,6 +48,7 @@
 
 #include <QApplication>
 #include <QDesktopServices>
+#include <QHBoxLayout>
 #include <QHeaderView>
 #include <QMenuBar>
 #include <QObject>
@@ -78,7 +81,24 @@ Window::Window(WindowType type, QWidget *parent)
 
     if (type == WindowType::Main)
     {
-        this->resize(int(600 * this->scale()), int(500 * this->scale()));
+        // Teams bubbles put the current user's messages on the right
+        this->signalHolder_.managedConnect(
+            getApp()->getAccounts()->twitch.currentUserChanged, [] {
+                if (getTheme()->teams.enabled)
+                {
+                    getApp()->getWindows()->forceLayoutChannelViews();
+                }
+            });
+
+        if (this->theme->teams.enabled)
+        {
+            // room for the sidebar next to the chat
+            this->resize(int(1100 * this->scale()), int(720 * this->scale()));
+        }
+        else
+        {
+            this->resize(int(600 * this->scale()), int(500 * this->scale()));
+        }
 #ifdef Q_OS_LINUX
         if (this->theme->window.background.alpha() != 255)
         {
@@ -201,9 +221,16 @@ void Window::closeEvent(QCloseEvent *)
 
 void Window::addLayout()
 {
-    auto *layout = new QVBoxLayout();
+    auto *layout = new QHBoxLayout();
+    layout->setSpacing(0);
 
-    layout->addWidget(this->notebook_);
+    if (this->type_ == WindowType::Main)
+    {
+        // Teams-style chat list; hides itself for non-Teams themes
+        this->teamsSidebar_ = new TeamsSidebar(this);
+        layout->addWidget(this->teamsSidebar_);
+    }
+    layout->addWidget(this->notebook_, 1);
     this->getLayoutContainer()->setLayout(layout);
 
     // set margin
@@ -225,7 +252,7 @@ void Window::addCustomTitlebarButtons()
     }
 
     // settings
-    this->addTitleBarButton<TitleBarButton>(
+    this->classicSettingsButton_ = this->addTitleBarButton<TitleBarButton>(
         [this] {
             getApp()->getWindows()->showSettingsDialog(this);
         },
@@ -255,6 +282,91 @@ void Window::addCustomTitlebarButtons()
 
     // Update initial state
     this->updateStreamerModeIcon();
+
+    this->addTeamsTitlebar();
+}
+
+void Window::addTeamsTitlebar()
+{
+    const int titleIndex = this->titlebarTitleIndex();
+    if (titleIndex < 0)
+    {
+        return;
+    }
+    this->setTeamsTitlebar(true);
+
+    // left: sidebar toggle
+    auto *toggle = new TeamsIconButton(teams::icon::PanelLeft, 18);
+    toggle->setScaleIndependentSize(56, 48);
+    toggle->setToolTip(QStringLiteral("Show/hide the chat list"));
+    QObject::connect(toggle, &Button::leftClicked, this, [this] {
+        if (this->teamsSidebar_ != nullptr)
+        {
+            this->teamsSidebar_->setVisible(!this->teamsSidebar_->isVisible());
+        }
+    });
+    this->insertTitlebarButton(toggle, 0);
+    this->teamsTitlebarItems_.push_back(toggle);
+
+    // after the (invisible) title: back, forward, search, stretch
+    int idx = this->titlebarTitleIndex() + 1;
+    auto *back = new TeamsIconButton(teams::icon::ChevronLeft, 14);
+    back->setScaleIndependentSize(40, 48);
+    back->setToolTip(QStringLiteral("Back"));
+    QObject::connect(back, &Button::leftClicked, this, [this] {
+        this->notebook_->selectHistoryBack(true);
+    });
+    this->insertTitlebarButton(back, idx++);
+    this->teamsTitlebarItems_.push_back(back);
+
+    auto *forward = new TeamsIconButton(teams::icon::ChevronRight, 14);
+    forward->setScaleIndependentSize(40, 48);
+    forward->setToolTip(QStringLiteral("Forward"));
+    QObject::connect(forward, &Button::leftClicked, this, [this] {
+        this->notebook_->selectHistoryForward(true);
+    });
+    this->insertTitlebarButton(forward, idx++);
+    this->teamsTitlebarItems_.push_back(forward);
+
+    auto *search = new TeamsSearchButton;
+    search->setScaleIndependentSize(664, 48);
+    QObject::connect(search, &Button::leftClicked, this, [this] {
+        auto *quickSwitcher = new QuickSwitcherPopup(this);
+        quickSwitcher->show();
+    });
+    this->insertTitlebarButton(search, idx++);
+    this->teamsTitlebarItems_.push_back(search);
+    if (auto *stretch = this->insertTitlebarStretch(idx++))
+    {
+        this->teamsTitlebarItems_.push_back(stretch);
+    }
+
+    // right, before the window buttons (min/max/close are the last 3)
+    const int beforeWindowButtons = this->titlebarCount() - 3;
+    auto *more = new TeamsIconButton(teams::icon::More, 16);
+    more->setScaleIndependentSize(44, 48);
+    more->setToolTip(QStringLiteral("Settings and more"));
+    QObject::connect(more, &Button::leftClicked, this, [this] {
+        getApp()->getWindows()->showSettingsDialog(this);
+    });
+    this->insertTitlebarButton(more, beforeWindowButtons);
+    this->teamsTitlebarItems_.push_back(more);
+
+    auto *avatar = new TeamsAvatarButton;
+    avatar->setScaleIndependentSize(48, 48);
+    QObject::connect(avatar, &Button::leftClicked, this, [this] {
+        getApp()->getWindows()->showAccountSelectPopup(
+            this->teamsAvatar_->mapToGlobal(
+                this->teamsAvatar_->rect().bottomLeft()));
+    });
+    auto user = getApp()->getAccounts()->twitch.getCurrent();
+    avatar->setName(user->isAnon() ? QStringLiteral("anonymous")
+                                   : user->getUserName());
+    this->insertTitlebarButton(avatar, beforeWindowButtons + 1);
+    this->teamsAvatar_ = avatar;
+    this->teamsTitlebarItems_.push_back(avatar);
+
+    this->updateTeamsTitlebar();
 }
 
 void Window::updateStreamerModeIcon()
@@ -291,6 +403,24 @@ void Window::themeChangedEvent()
 {
     this->updateStreamerModeIcon();
     BaseWindow::themeChangedEvent();
+    this->updateTeamsTitlebar();
+}
+
+void Window::updateTeamsTitlebar()
+{
+    const bool teams = getTheme()->teams.enabled;
+    for (auto *item : this->teamsTitlebarItems_)
+    {
+        item->setVisible(teams);
+    }
+    if (this->userLabel_ != nullptr)
+    {
+        this->userLabel_->setVisible(!teams);
+    }
+    if (this->classicSettingsButton_ != nullptr)
+    {
+        this->classicSettingsButton_->setVisible(!teams);
+    }
 }
 
 void Window::addDebugStuff(HotkeyController::HotkeyMap &actions)
@@ -837,6 +967,11 @@ void Window::onAccountSelected()
         {
             this->userLabel_->setText(user->getUserName());
         }
+    }
+    if (this->teamsAvatar_)
+    {
+        this->teamsAvatar_->setName(user->isAnon() ? QStringLiteral("anonymous")
+                                                   : user->getUserName());
     }
 }
 

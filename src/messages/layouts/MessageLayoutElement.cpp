@@ -460,10 +460,21 @@ void TextLayoutElement::addCopyTextToString(QString &str, uint32_t from,
 {
     str += this->getText().mid(from, to - from);
 
+    if (!this->copySuffix_.isEmpty() &&
+        static_cast<qsizetype>(to) >= this->getText().length())
+    {
+        str += this->copySuffix_;
+    }
+
     if (this->hasTrailingSpace() && to > this->getText().length())
     {
         str += ' ';
     }
+}
+
+void TextLayoutElement::setCopySuffix(const QString &suffix)
+{
+    this->copySuffix_ = suffix;
 }
 
 size_t TextLayoutElement::getSelectionIndexCount() const

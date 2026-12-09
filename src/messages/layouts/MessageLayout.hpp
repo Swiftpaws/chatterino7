@@ -12,6 +12,7 @@
 
 #include <cinttypes>
 #include <memory>
+#include <optional>
 
 namespace chatterino {
 
@@ -118,6 +119,10 @@ public:
 private:
     // methods
     void actuallyLayout(const MessageLayoutContext &ctx);
+
+    /// nullopt if this message isn't drawn as a Teams bubble, otherwise
+    /// whether it was sent by the current user
+    std::optional<bool> bubbleMode(const MessageLayoutContext &ctx) const;
     void updateBuffer(QPixmap *buffer, const MessagePaintContext &ctx);
 
     // Create new buffer if required, returning the buffer
@@ -134,6 +139,8 @@ private:
     int layoutState_ = -1;
     float scale_ = -1;
     float imageScale_ = -1.F;
+    /// Teams bubble mode this was laid out with (theme switches relayout)
+    bool teamsBubbles_ = false;
     MessageElementFlags currentWordFlags_;
 
 #ifdef FOURTF

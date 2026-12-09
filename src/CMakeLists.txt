@@ -670,6 +670,8 @@ set(SOURCE_FILES
         util/TabHistory.cpp
         util/TabHistory.hpp
         util/ThreadGuard.hpp
+        util/TeamsAvatar.cpp
+        util/TeamsAvatar.hpp
         util/Twitch.cpp
         util/Twitch.hpp
         util/TypeName.hpp
@@ -725,6 +727,8 @@ set(SOURCE_FILES
         widgets/TooltipEntryWidget.hpp
         widgets/TooltipWidget.cpp
         widgets/TooltipWidget.hpp
+        widgets/TeamsSidebar.cpp
+        widgets/TeamsSidebar.hpp
         widgets/Window.cpp
         widgets/Window.hpp
 

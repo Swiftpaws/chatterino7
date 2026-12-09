@@ -43,6 +43,9 @@ struct MessageColors {
     QColor focusedLastMessageLine;
     QColor unfocusedLastMessageLine;
 
+    /// Teams theme: lay out chat messages as bubbles (never in overlays)
+    bool teamsBubbles = false;
+
     void applyTheme(Theme *theme, bool isOverlay, int backgroundOpacity);
 };
 

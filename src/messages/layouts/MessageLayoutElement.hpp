@@ -177,6 +177,10 @@ public:
                       MessageColor::Type messageColor, float scale_,
                       float dpr = 1.0F);
 
+    /// Text added when the whole element is copied but not painted
+    /// (e.g. the ':' after a name in a Teams bubble header)
+    void setCopySuffix(const QString &suffix);
+
 protected:
     void addCopyTextToString(QString &str, uint32_t from = 0,
                              uint32_t to = UINT32_MAX) const override;
@@ -186,6 +190,7 @@ protected:
     int getMouseOverIndex(QPointF abs) const override;
     qreal getXFromIndex(size_t index) override;
 
+    QString copySuffix_;
     QColor color_;
     FontStyle style_;
     // 7tv: this is used to check for system messages - it doesn't take extra

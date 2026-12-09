@@ -44,6 +44,9 @@ public:
     /// in lowercase, while the second pair element is the original case.
     std::vector<std::pair<QString, QString>> all() const;
 
+    /// Number of recent chatters (without copying them)
+    size_t size() const;
+
 private:
     // user name in lower case -> user name in normal case
     cache::lru_cache<QString, QString> items;
