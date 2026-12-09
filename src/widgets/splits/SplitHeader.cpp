@@ -48,6 +48,7 @@
 #include <QMimeData>
 #include <QPainter>
 
+#include <algorithm>
 #include <cmath>
 
 using namespace Qt::StringLiterals;
@@ -896,6 +897,16 @@ void SplitHeader::paintTeams(QPainter &painter)
     }
 
     // tooltips for the painted controls
+    // a hovered control may have collapsed away
+    if (this->teamsHover_ != TeamsHit::None &&
+        std::none_of(this->teamsHits_.begin(), this->teamsHits_.end(),
+                     [this](const auto &h) {
+                         return h.second == this->teamsHover_;
+                     }))
+    {
+        this->teamsHover_ = TeamsHit::None;
+        this->setCursor(Qt::ArrowCursor);
+    }
     QString tip;
     switch (this->teamsHover_)
     {

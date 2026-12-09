@@ -1458,7 +1458,8 @@ void TimestampElement::addToContainer(MessageLayoutContainer &container,
         {
             this->format_ = getSettings()->timestampFormat.getValue();
             this->element_.reset(this->formatTime(this->time_));
-            this->teamsElement_.reset();
+            // teamsElement_ doesn't depend on the format, keep it alive for
+            // views that haven't been laid out again yet
         }
 
         // Teams bubbles show 24h times unless the user picked a format.

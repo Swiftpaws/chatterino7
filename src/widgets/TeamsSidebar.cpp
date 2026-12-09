@@ -552,9 +552,15 @@ void TeamsSidebar::updateChannelsHeight()
                    : this->channelsModel_->rowCount();
     int wanted = rows * int(ROW_HEIGHT * s) + (rows > 0 ? int(8 * s) : 0);
     // never taller than what is left below the top area and both headers
-    const int available = std::max(0, this->height() - this->topHeight() -
-                                          this->chatsHeader_->height() -
-                                          this->channelsHeader_->height());
+    // (the headers have fixed heights; minimumHeight() is already updated
+    // when the scale changes, height() only after the next layout pass)
+    const int chatsMin = this->chatsHeader_->collapsed()
+                             ? 0
+                             : this->chatsList_->minimumSizeHint().height();
+    const int available =
+        std::max(0, this->height() - this->topHeight() -
+                        this->chatsHeader_->minimumHeight() -
+                        this->channelsHeader_->minimumHeight() - chatsMin);
     int maxHeight = this->chatsHeader_->collapsed()
                         ? available
                         : std::min(available, int(this->height() * 0.4));

@@ -212,7 +212,10 @@ void MessageLayoutContainer::finishBubble()
     {
         // right-align the bubble, but never push it past the left edge when
         // an element overflows the line
-        dx = std::max(0.0, (this->width_ - this->margin_.right() * s) - right);
+        // overflowing elements may use the free space left of the bubble
+        const qreal minDx = std::min(0.0, (4 * s + padX) - left);
+        dx =
+            std::max(minDx, (this->width_ - this->margin_.right() * s) - right);
     }
 
     for (size_t i = bodyStart; i < this->elements_.size(); i++)
@@ -248,7 +251,8 @@ void MessageLayoutContainer::finishBubble()
         if (i > 0 && timeGap == 0 &&
             this->elements_[i]->getFlags().has(MessageElementFlag::Timestamp) &&
             !this->elements_[i - 1]->getFlags().has(
-                MessageElementFlag::Timestamp))
+                MessageElementFlag::Timestamp) &&
+            this->elements_[i]->getLine() == this->elements_[i - 1]->getLine())
         {
             timeGap = 10 * s;
         }
@@ -377,11 +381,34 @@ void MessageLayoutContainer::breakLine()
 {
     if (this->lineContainsRTL_ || this->isRTL())
     {
-        if (this->bubble_ && !this->inBubbleHeader_)
+        if (this->bubble_ && this->inBubbleHeader_)
         {
-            // bubble body lines hold only message text (own bubbles have no
-            // username at all)
-            this->reorderRTL(this->lineStart_);
+            // the header (name, time) keeps its order
+        }
+        else if (this->bubble_)
+        {
+            // bubble body lines hold the message text (own bubbles have no
+            // username at all). Reply quotes are never reordered, and a
+            // leading channel name stays at the start of the line.
+            size_t first = this->lineStart_;
+            bool isReply = false;
+            for (size_t i = this->lineStart_; i < this->elements_.size(); i++)
+            {
+                const auto &flags = this->elements_[i]->getFlags();
+                if (flags.has(MessageElementFlag::RepliedMessage))
+                {
+                    isReply = true;
+                    break;
+                }
+                if (flags.has(MessageElementFlag::ChannelName))
+                {
+                    first = i + 1;
+                }
+            }
+            if (!isReply)
+            {
+                this->reorderRTL(first);
+            }
         }
         else
         {
