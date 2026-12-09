@@ -469,7 +469,6 @@ std::optional<bool> MessageLayout::bubbleMode(
             MessageFlag::LiveUpdatesAdd,
             MessageFlag::LiveUpdatesRemove,
             MessageFlag::LiveUpdatesUpdate,
-            MessageFlag::Announcement,
             MessageFlag::UncategorizedNotification,
             MessageFlag::WatchStreak,
             MessageFlag::AsciiArt,
